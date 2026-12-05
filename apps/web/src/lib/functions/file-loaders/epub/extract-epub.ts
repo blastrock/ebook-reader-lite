@@ -14,6 +14,32 @@ import path from 'path-browserify';
 
 initZipSettings();
 
+/** The zip's entries by file name. */
+export function epubEntryMap(entries: Entry[]) {
+  return entries.reduce<Record<string, Entry>>((acc, cur) => {
+    acc[cur.filename] = cur;
+    return acc;
+  }, {});
+}
+
+/** Reads and parses the OPF that `META-INF/container.xml` names. */
+export async function readEpubPackage(fileMap: Record<string, Entry>) {
+  const containerXml = await fileMap['META-INF/container.xml'].getData!(new TextWriter());
+  const parser = new XMLParser({
+    ignoreAttributes: false
+  });
+  const container = parser.parse(containerXml);
+  const rootFiles = container.container.rootfiles.rootfile;
+  const rootFile = Array.isArray(rootFiles) ? rootFiles[0] : rootFiles;
+
+  const contentOpfFilename: string = rootFile['@_full-path'];
+
+  const contentsXml = await fileMap[contentOpfFilename].getData!(new TextWriter());
+  const contents: EpubContent | EpubOPFContent = parser.parse(contentsXml);
+
+  return { contents, contentOpfFilename, contentsXml };
+}
+
 export default async function extractEpub(blob: Blob) {
   const reader = new ZipReader(new BlobReader(blob));
   // get all entries from the zip
@@ -23,27 +49,15 @@ export default async function extractEpub(blob: Blob) {
   let contentsDirectory = '';
   let contents!: EpubContent | EpubOPFContent;
   if (entries.length) {
-    const fileMap = entries.reduce<Record<string, Entry>>((acc, cur) => {
-      acc[cur.filename] = cur;
-      return acc;
-    }, {});
+    const fileMap = epubEntryMap(entries);
 
-    const containerXml = await fileMap['META-INF/container.xml'].getData!(new TextWriter());
-    const parser = new XMLParser({
-      ignoreAttributes: false
-    });
-    const container = parser.parse(containerXml);
-    const rootFiles = container.container.rootfiles.rootfile;
-    const rootFile = Array.isArray(rootFiles) ? rootFiles[0] : rootFiles;
-
-    const contentOpfFilename = rootFile['@_full-path'];
-
-    const contentsXml = await fileMap[contentOpfFilename].getData!(new TextWriter());
-    result[contentOpfFilename] = contentsXml;
+    const epubPackage = await readEpubPackage(fileMap);
+    const { contentOpfFilename } = epubPackage;
+    result[contentOpfFilename] = epubPackage.contentsXml;
 
     contentsDirectory = path.dirname(contentOpfFilename);
 
-    contents = parser.parse(contentsXml);
+    contents = epubPackage.contents;
 
     await Promise.all(
       (isOPFType(contents)

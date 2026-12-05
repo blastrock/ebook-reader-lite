@@ -6,6 +6,7 @@
 
 import type { LoadData } from '../types';
 import extractEpub from './extract-epub';
+import epubTitle from './epub-title';
 import generateEpubHtml from './generate-epub-html';
 import generateEpubStyleSheet from './generate-epub-style-sheet';
 import getEpubCoverImageFilename from './get-epub-cover-image-filename';
@@ -21,7 +22,7 @@ export default async function loadEpub(
   const result = generateEpubHtml(data, contents, document, contentsDirectory);
 
   const displayData = {
-    title: file.name,
+    title: epubTitle(contents, file.name),
     language: '',
     hasThumb: true,
     styleSheet: generateEpubStyleSheet(data, contents)
@@ -35,20 +36,6 @@ export default async function loadEpub(
     const languageValues = Array.isArray(metadata['dc:language'])
       ? metadata['dc:language']
       : [metadata['dc:language']];
-    const titleValues = Array.isArray(metadata['dc:title'])
-      ? metadata['dc:title']
-      : [metadata['dc:title']];
-
-    for (const dcTitle of titleValues) {
-      if (typeof dcTitle === 'string') {
-        displayData.title = dcTitle;
-        break;
-      } else if (dcTitle && dcTitle['#text']) {
-        displayData.title = dcTitle['#text'];
-        break;
-      }
-    }
-
     displayData.language =
       languageValues.reduce((languages, dcLanguage) => {
         try {

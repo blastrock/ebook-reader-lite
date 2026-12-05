@@ -63,3 +63,51 @@ export async function buildFixtureBook() {
 
   return Buffer.from(await blob.arrayBuffer());
 }
+
+/**
+ * A two-chapter EPUB 3 (ttu's loader needs more than one manifest item) whose OPF `<metadata>` holds `metadataTitles`
+ * verbatim: raw `dc:title` elements, or `''` for none.
+ */
+export async function buildTinyEpub(metadataTitles: string) {
+  configure({ useWebWorkers: false });
+
+  const opf = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">tiny</dc:identifier>
+${metadataTitles}<dc:language>ja</dc:language></metadata>
+<manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`;
+
+  const writer = new ZipWriter(new BlobWriter('application/epub+zip'));
+  await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
+  await writer.add('META-INF/container.xml', new TextReader(CONTAINER));
+  await writer.add('OEBPS/content.opf', new TextReader(opf));
+  await writer.add('OEBPS/c1.xhtml', new TextReader(chapter(1, [FILLER])));
+  await writer.add('OEBPS/c2.xhtml', new TextReader(chapter(2, [FILLER])));
+  const blob = await writer.close();
+
+  return Buffer.from(await blob.arrayBuffer());
+}
+
+/** An HTMLZ whose `metadata.opf` names `title`. */
+export async function buildHtmlz(title: string) {
+  configure({ useWebWorkers: false });
+
+  const writer = new ZipWriter(new BlobWriter('application/zip'));
+  await writer.add(
+    'index.html',
+    new TextReader(`<html><head><title>${title}</title></head><body><p>${FILLER}</p></body></html>`)
+  );
+  await writer.add('style.css', new TextReader(''));
+  await writer.add(
+    'metadata.opf',
+    new TextReader(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${title}</dc:title></metadata></package>`
+    )
+  );
+  const blob = await writer.close();
+
+  return Buffer.from(await blob.arrayBuffer());
+}

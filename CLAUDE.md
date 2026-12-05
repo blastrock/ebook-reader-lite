@@ -53,6 +53,10 @@ arrive through `upstream`.
 | `host-theme.ts`    | `setTheme`: the app sets the reader's colours (`withHostTheme`, hooked into the reader page)                                 |
 | `host-library.ts`  | Library commands, run on the empty `/host` route in a headless WebView: `listBooks`, `getCover`, `importBooks`, `deleteBook` |
 
+**Import.** `importBooks` reads each file's title first (`read-book-title.ts`, which shares the
+loaders' title rules) and skips, without loading it, a book whose title is already stored or
+earlier in the same import. It replies `{ imported, skipped }` (titles).
+
 **Transport.** Events go to the app with
 `flutter_inappwebview.callHandler('ttuHost', { type, ...payload })` (`sendToHost`, which waits for
 the platform to be ready). Commands are registered with `registerHostCommand` and exposed as

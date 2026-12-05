@@ -7,6 +7,7 @@
 import { getStorageHandler } from '$lib/data/storage/storage-handler-factory';
 import { StorageKey } from '$lib/data/storage/storage-types';
 import { database } from '$lib/data/store';
+import readBookTitle from '$lib/functions/file-loaders/read-book-title';
 import { importData } from '$lib/functions/replication/replicator';
 import { registerHostCommand } from '$lib/host/host-bridge';
 
@@ -60,16 +61,48 @@ async function importBooks({ urls }: Record<string, unknown>) {
     })
   );
 
-  const error = await importData(
-    document,
-    getStorageHandler(window, StorageKey.BROWSER),
-    files,
-    new AbortController().signal
-  );
+  // Books whose title is already stored are skipped, not replaced: the app
+  // imports a whole library again to pick up the new books in it.
+  const db = await database.db;
+  const seen = new Set<string>();
+  const imported: string[] = [];
+  const skipped: string[] = [];
+  const toImport: File[] = [];
 
-  if (error) {
-    throw new Error(error);
+  for (const file of files) {
+    let title: string | undefined;
+    try {
+      title = await readBookTitle(file);
+    } catch (_) {
+      // A damaged file: the importer reports it.
+    }
+
+    if (title !== undefined) {
+      if (seen.has(title) || (await db.getKeyFromIndex('data', 'title', title)) !== undefined) {
+        skipped.push(title);
+        continue;
+      }
+      seen.add(title);
+    }
+
+    imported.push(title ?? file.name);
+    toImport.push(file);
   }
+
+  if (toImport.length) {
+    const error = await importData(
+      document,
+      getStorageHandler(window, StorageKey.BROWSER),
+      toImport,
+      new AbortController().signal
+    );
+
+    if (error) {
+      throw new Error(error);
+    }
+  }
+
+  return { imported, skipped };
 }
 
 async function deleteBook({ id }: Record<string, unknown>) {
