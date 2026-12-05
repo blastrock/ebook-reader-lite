@@ -157,4 +157,20 @@ test.describe('import', () => {
     await openHost(page);
     await expect(importUrls(page, [url])).rejects.toThrow();
   });
+
+  // fast-xml-parser reads such a title as an object, which is no IndexedDB
+  // key: that book fails, as before, and must not block the rest of the
+  // library.
+  test('imports the other books when a title is not a key', async ({ page }) => {
+    const odd = await serve(page, 'odd.htmlz', await buildHtmlz('A<i>x</i>B'));
+    const fresh = await serve(
+      page,
+      'fresh.epub',
+      await buildTinyEpub('<dc:title>残りの本</dc:title>')
+    );
+
+    await openHost(page);
+    await expect(importUrls(page, [odd, fresh])).rejects.toThrow();
+    expect(await titleCount(page, '残りの本')).toBe(1);
+  });
 });

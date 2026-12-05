@@ -16,9 +16,10 @@ initZipSettings();
 /**
  * The title `importData` would store `file` under, read without loading the
  * book: only the files that name it. Formats are told apart as `importData`
- * does.
+ * does. Usually a string, but the XML parser may read a title as a number,
+ * a boolean, an array or an object, and the loaders store it as it is.
  */
-export default async function readBookTitle(file: File): Promise<string> {
+export default async function readBookTitle(file: File): Promise<unknown> {
   if (file.name.endsWith('.txt')) {
     return txtTitle(file.name);
   }

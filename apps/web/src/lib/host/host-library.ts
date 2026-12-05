@@ -64,28 +64,33 @@ async function importBooks({ urls }: Record<string, unknown>) {
   // Books whose title is already stored are skipped, not replaced: the app
   // imports a whole library again to pick up the new books in it.
   const db = await database.db;
-  const seen = new Set<string>();
+  const seen = new Set<string | number>();
   const imported: string[] = [];
   const skipped: string[] = [];
   const toImport: File[] = [];
 
   for (const file of files) {
-    let title: string | undefined;
+    let title: string | number | undefined;
     try {
-      title = await readBookTitle(file);
+      const read = await readBookTitle(file);
+      // The XML parser can give other values, which are no IndexedDB key:
+      // the importer reports that book and still imports the others.
+      if (typeof read === 'string' || typeof read === 'number') {
+        title = read;
+      }
     } catch (_) {
       // A damaged file: the importer reports it.
     }
 
     if (title !== undefined) {
       if (seen.has(title) || (await db.getKeyFromIndex('data', 'title', title)) !== undefined) {
-        skipped.push(title);
+        skipped.push(String(title));
         continue;
       }
       seen.add(title);
     }
 
-    imported.push(title ?? file.name);
+    imported.push(title === undefined ? file.name : String(title));
     toImport.push(file);
   }
 
