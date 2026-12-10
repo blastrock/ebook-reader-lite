@@ -17,9 +17,13 @@ const FILLER = 'これは試験のための文章です。猫が静かに窓の�
 export const CHAPTER_1 = Array.from({ length: 40 }, () => FILLER.repeat(3));
 CHAPTER_1[5] = `彼は<ruby>漢字<rt>かんじ</rt></ruby>を書いた。ABCとあいうえお。${FILLER}`;
 
-/** Paragraphs of chapter 2: the target phrase in paragraph 11. */
+/**
+ * Paragraphs of chapter 2: the target phrase in paragraph 11, a word holding another one (背負う,
+ * 負う) in paragraph 13.
+ */
 export const CHAPTER_2 = Array.from({ length: 40 }, () => FILLER.repeat(3));
 CHAPTER_2[10] = `目標の言葉はここにある。探偵が<ruby>謎<rt>なぞ</rt></ruby>を解いた。${FILLER}`;
+CHAPTER_2[12] = `重い荷物を<ruby>背負<rt>せお</rt></ruby>う人がいた。${FILLER}`;
 
 function chapter(n: number, paragraphs: string[]) {
   const body = paragraphs.map((p) => `<p>${p}</p>`).join('\n');

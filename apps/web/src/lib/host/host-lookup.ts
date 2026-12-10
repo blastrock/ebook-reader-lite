@@ -8,6 +8,9 @@ import { getParagraphNodes } from '$lib/components/book-reader/get-paragraph-nod
 import { registerHostCommand, sendToHost } from '$lib/host/host-bridge';
 import { positionAt } from '$lib/host/host-position';
 
+/** Name of the looked-up word's highlight, coloured by `host-styles.ts`. */
+export const HIGHLIGHT_NAME = 'ttu-host-lookup';
+
 interface ParagraphMap {
   text: string;
   nodes: Text[];
@@ -80,15 +83,23 @@ function caretFromPoint(x: number, y: number) {
   return { node, offset };
 }
 
-function locate(map: ParagraphMap, position: number, isEnd: boolean) {
-  for (let i = 0; i < map.nodes.length; i += 1) {
-    const end = map.starts[i] + map.nodes[i].data.length;
-    if (isEnd ? position <= end : position < end) {
-      return { node: map.nodes[i], offset: position - map.starts[i] };
-    }
-  }
+/** The ranges of the paragraph's text from `start` to `end`: one per text node, without furigana. */
+function rangesOf(map: ParagraphMap, start: number, end: number) {
+  const ranges: Range[] = [];
 
-  return undefined;
+  map.nodes.forEach((node, i) => {
+    const from = Math.max(start - map.starts[i], 0);
+    const to = Math.min(end - map.starts[i], node.data.length);
+
+    if (from < to) {
+      const range = new Range();
+      range.setStart(node, from);
+      range.setEnd(node, to);
+      ranges.push(range);
+    }
+  });
+
+  return ranges;
 }
 
 function dismiss(x: number, y: number) {
@@ -141,29 +152,23 @@ function onClick(event: MouseEvent) {
   });
 }
 
+/**
+ * Highlights part of the last tapped paragraph. It is not selected: Android keeps the taps made
+ * inside a selection for itself. A WebView older than 105 has no `CSS.highlights` and shows nothing.
+ */
 function highlight({ start, length }: Record<string, unknown>) {
   if (!lastParagraph || typeof start !== 'number' || typeof length !== 'number') {
     return;
   }
 
-  const end = Math.min(start + length, lastParagraph.text.length);
-  const from = locate(lastParagraph, start, false);
-  const to = locate(lastParagraph, end, true);
+  const ranges = rangesOf(lastParagraph, start, start + length);
 
-  if (!from || !to) {
-    return;
-  }
-
-  const range = new Range();
-  range.setStart(from.node, from.offset);
-  range.setEnd(to.node, to.offset);
-
-  const selection = window.getSelection();
-  selection?.removeAllRanges();
-  selection?.addRange(range);
+  CSS.highlights?.set(HIGHLIGHT_NAME, new Highlight(...ranges));
 }
 
 function clearSelection() {
+  CSS.highlights?.delete(HIGHLIGHT_NAME);
+
   const selection = window.getSelection();
 
   if (selection && !selection.isCollapsed) {
