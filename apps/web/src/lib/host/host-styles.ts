@@ -7,7 +7,8 @@
 import { HIGHLIGHT_NAME } from '$lib/host/host-lookup';
 
 // `::highlight()` needs a rule of its own: in a selector list, a WebView that does not know it would
-// drop the whole rule.
+// drop the whole rule. It only colours the text: WebView 109 paints a highlight's background away
+// from vertical text, and the 50% grey stands out on every theme, e-ink included.
 const hostStyles = `
 .ttu-host rt,
 .ttu-host rp {
@@ -22,8 +23,7 @@ const hostStyles = `
 }
 
 .ttu-host ::highlight(${HIGHLIGHT_NAME}) {
-  color: white;
-  background-color: rgba(255, 0, 0, 0.6);
+  color: rgb(128, 128, 128);
 }
 `;
 
