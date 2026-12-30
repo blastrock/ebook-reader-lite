@@ -21,6 +21,8 @@
   import { prependValue } from '$lib/functions/file-loaders/epub/generate-epub-html';
   import { getReferencePoints } from '$lib/functions/range-util';
   import { getExternalTargetElement } from '$lib/functions/utils';
+  import { setHostView } from '$lib/host/host-view';
+  import { HostViewContinuous } from '$lib/host/host-view-continuous';
   import { faBookmark, faSpinner } from '@fortawesome/free-solid-svg-icons';
   import {
     animationFrameScheduler,
@@ -232,6 +234,11 @@
         calculator &&
         new BookmarkManagerContinuous(calculator, window, firstDimensionMargin || 0);
       bookmarkManager = bookmarkManagerConcrete;
+      if (contentEl) {
+        setHostView(
+          new HostViewContinuous(contentEl, verticalMode, firstDimensionMargin || 0, window)
+        );
+      }
     }
   }
 
@@ -357,6 +364,7 @@
 
   onDestroy(() => {
     document.removeEventListener('ttu-action', handleAction, false);
+    setHostView(undefined);
 
     destroy$.next();
     destroy$.complete();

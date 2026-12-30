@@ -9,6 +9,7 @@ import { installDebugHost } from '$lib/host/host-debug';
 import { initHostLibrary } from '$lib/host/host-library';
 import { initHostLookup } from '$lib/host/host-lookup';
 import { initHostPage } from '$lib/host/host-page';
+import { initHostSearch } from '$lib/host/host-search';
 import { installHostStyles } from '$lib/host/host-styles';
 import { initHostTheme } from '$lib/host/host-theme';
 
@@ -31,6 +32,7 @@ export function initHost() {
   installHostStyles();
   initHostPage();
   initHostLookup();
+  initHostSearch();
   initHostTheme();
   initHostLibrary();
 

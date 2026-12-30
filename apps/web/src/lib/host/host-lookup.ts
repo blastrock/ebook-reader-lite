@@ -4,25 +4,15 @@
  * All rights reserved.
  */
 
-import { getParagraphNodes } from '$lib/components/book-reader/get-paragraph-nodes';
 import { registerHostCommand, sendToHost } from '$lib/host/host-bridge';
 import { positionAt } from '$lib/host/host-position';
+import { isInRubyAnnotation, mapText, rangesOf, type TextMap } from '$lib/host/host-text';
 
 /** Name of the looked-up word's highlight, coloured by `host-styles.ts`. */
 export const HIGHLIGHT_NAME = 'ttu-host-lookup';
 
-interface ParagraphMap {
-  text: string;
-  nodes: Text[];
-  starts: number[];
-}
-
-let lastParagraph: ParagraphMap | undefined;
+let lastParagraph: TextMap | undefined;
 let lastParagraphElement: Element | undefined;
-
-function isInRubyAnnotation(node: Node) {
-  return !!node.parentElement?.closest('rt, rp');
-}
 
 function findParagraph(node: Node): Element | undefined {
   let element: Element | null = node instanceof Element ? node : node.parentElement;
@@ -41,21 +31,6 @@ function findParagraph(node: Node): Element | undefined {
   }
 
   return undefined;
-}
-
-function mapParagraph(paragraph: Element): ParagraphMap {
-  const nodes = getParagraphNodes(paragraph).filter(
-    (node): node is Text => node.nodeType === Node.TEXT_NODE && !isInRubyAnnotation(node)
-  );
-  const starts: number[] = [];
-  let text = '';
-
-  for (const node of nodes) {
-    starts.push(text.length);
-    text += node.data;
-  }
-
-  return { text, nodes, starts };
 }
 
 function caretFromPoint(x: number, y: number) {
@@ -81,25 +56,6 @@ function caretFromPoint(x: number, y: number) {
   }
 
   return { node, offset };
-}
-
-/** The ranges of the paragraph's text from `start` to `end`: one per text node, without furigana. */
-function rangesOf(map: ParagraphMap, start: number, end: number) {
-  const ranges: Range[] = [];
-
-  map.nodes.forEach((node, i) => {
-    const from = Math.max(start - map.starts[i], 0);
-    const to = Math.min(end - map.starts[i], node.data.length);
-
-    if (from < to) {
-      const range = new Range();
-      range.setStart(node, from);
-      range.setEnd(node, to);
-      ranges.push(range);
-    }
-  });
-
-  return ranges;
 }
 
 function dismiss(x: number, y: number) {
@@ -132,7 +88,7 @@ function onClick(event: MouseEvent) {
     return;
   }
 
-  const map = mapParagraph(paragraph);
+  const map = mapText(paragraph);
   const nodeIndex = map.nodes.indexOf(caret.node);
   const offset = nodeIndex === -1 ? -1 : map.starts[nodeIndex] + caret.offset;
 

@@ -19,6 +19,8 @@
   import { clearRange, createRange, pulseElement } from '$lib/functions/range-util';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { getExternalTargetElement, isMobile$ } from '$lib/functions/utils';
+  import { setHostView } from '$lib/host/host-view';
+  import { HostViewPaginated } from '$lib/host/host-view-paginated';
   import { faBookmark, faSpinner } from '@fortawesome/free-solid-svg-icons';
   import {
     BehaviorSubject,
@@ -258,6 +260,11 @@
         (c) => (previousIntendedCount = c)
       );
       bookmarkManager = concreteBookmarkManager;
+      if (contentEl && scrollEl) {
+        setHostView(
+          new HostViewPaginated(scrollEl, contentEl, sections, sectionIndex$, verticalMode)
+        );
+      }
     }
   }
 
@@ -374,6 +381,7 @@
     document.removeEventListener('ttu-action', handleAction, false);
 
     document.body.classList.remove(cssClassOverflowHidden);
+    setHostView(undefined);
 
     destroy$.next();
     destroy$.complete();

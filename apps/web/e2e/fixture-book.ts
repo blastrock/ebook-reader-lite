@@ -17,13 +17,22 @@ const FILLER = 'これは試験のための文章です。猫が静かに窓の�
 export const CHAPTER_1 = Array.from({ length: 40 }, () => FILLER.repeat(3));
 CHAPTER_1[5] = `彼は<ruby>漢字<rt>かんじ</rt></ruby>を書いた。ABCとあいうえお。${FILLER}`;
 
+/** 田中, each kanji with its own furigana: two text nodes. */
+const TANAKA = '<ruby>田<rt>た</rt>中<rt>なか</rt></ruby>';
+
+// A name to search for. It takes the place of as many characters: positions do not move.
+CHAPTER_1[20] = FILLER.repeat(3).replace('文章', TANAKA);
+
 /**
  * Paragraphs of chapter 2: the target phrase in paragraph 11, a word holding another one (背負う,
- * 負う) in paragraph 13.
+ * 負う) in paragraph 13, the name searched for twice in paragraph 21 and at the end of paragraph 31,
+ * which is longer than a page.
  */
 export const CHAPTER_2 = Array.from({ length: 40 }, () => FILLER.repeat(3));
 CHAPTER_2[10] = `目標の言葉はここにある。探偵が<ruby>謎<rt>なぞ</rt></ruby>を解いた。${FILLER}`;
 CHAPTER_2[12] = `重い荷物を<ruby>背負<rt>せお</rt></ruby>う人がいた。${FILLER}`;
+CHAPTER_2[20] = `その日、田中は「田中です」と言った。ああああ。${FILLER}`;
+CHAPTER_2[30] = `${FILLER.repeat(80)}${TANAKA}が走った。${FILLER}`;
 
 function chapter(n: number, paragraphs: string[]) {
   const body = paragraphs.map((p) => `<p>${p}</p>`).join('\n');
