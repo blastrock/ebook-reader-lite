@@ -19,6 +19,7 @@
   import { clearRange, createRange, pulseElement } from '$lib/functions/range-util';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { getExternalTargetElement, isMobile$ } from '$lib/functions/utils';
+  import { isSaveDue, markSaveDue } from '$lib/host/host-search';
   import { setHostView } from '$lib/host/host-view';
   import { HostViewPaginated } from '$lib/host/host-view-paginated';
   import { faBookmark, faSpinner } from '@fortawesome/free-solid-svg-icons';
@@ -35,6 +36,7 @@
     switchMap,
     take,
     takeUntil,
+    tap,
     throttleTime
   } from 'rxjs';
   import Fa from 'svelte-fa';
@@ -262,7 +264,18 @@
       bookmarkManager = concreteBookmarkManager;
       if (contentEl && scrollEl) {
         setHostView(
-          new HostViewPaginated(scrollEl, contentEl, sections, sectionIndex$, verticalMode)
+          new HostViewPaginated(
+            scrollEl,
+            contentEl,
+            sections,
+            sectionIndex$,
+            sectionReady$,
+            () => allowDisplay,
+            virtualScrollPos$,
+            concretePageManager,
+            (verticalMode ? height : width) + gap,
+            verticalMode
+          )
         );
       }
     }
@@ -436,9 +449,17 @@
 
   if (autoBookmark) {
     pageChange$
-      .pipe(debounceTime(autoBookmarkTime * 1000), takeUntil(destroy$))
+      .pipe(
+        tap((isUser) => {
+          if (isUser) {
+            markSaveDue();
+          }
+        }),
+        debounceTime(autoBookmarkTime * 1000),
+        takeUntil(destroy$)
+      )
       .subscribe((isUser) => {
-        if (isUser) {
+        if (isUser && isSaveDue()) {
           dispatch('bookmark');
         }
       });

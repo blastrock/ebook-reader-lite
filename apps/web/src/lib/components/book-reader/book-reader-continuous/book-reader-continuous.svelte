@@ -21,6 +21,7 @@
   import { prependValue } from '$lib/functions/file-loaders/epub/generate-epub-html';
   import { getReferencePoints } from '$lib/functions/range-util';
   import { getExternalTargetElement } from '$lib/functions/utils';
+  import { isSaveDue, markSaveDue } from '$lib/host/host-search';
   import { setHostView } from '$lib/host/host-view';
   import { HostViewContinuous } from '$lib/host/host-view-continuous';
   import { faBookmark, faSpinner } from '@fortawesome/free-solid-svg-icons';
@@ -40,6 +41,7 @@
     switchMap,
     take,
     takeUntil,
+    tap,
     timer
   } from 'rxjs';
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
@@ -458,9 +460,16 @@
         .finally(() => {
           if (autoBookmark) {
             fromEvent(window, 'scroll')
-              .pipe(skip(1), debounceTime(autoBookmarkTime * 1000), takeUntil(destroy$))
+              .pipe(
+                skip(1),
+                tap(markSaveDue),
+                debounceTime(autoBookmarkTime * 1000),
+                takeUntil(destroy$)
+              )
               .subscribe(() => {
-                dispatch('bookmark');
+                if (isSaveDue()) {
+                  dispatch('bookmark');
+                }
               });
           }
 

@@ -174,6 +174,7 @@
   import { onKeydownReader } from './on-keydown-reader';
   import { setHostPageManager } from '$lib/host/host-page';
   import { getPeekPosition, setHostBookmarkManager } from '$lib/host/host-position';
+  import { clearSaveDue, isSavingSuspended, setHostReader } from '$lib/host/host-search';
   import { withHostTheme } from '$lib/host/host-theme';
   import { onDestroy, onMount, tick } from 'svelte';
   import Fa from 'svelte-fa';
@@ -592,7 +593,16 @@
   }
   /** Experimental Code - May be removed any time without warning */
 
+  onMount(() =>
+    setHostReader({
+      save: bookmarkPage,
+      pauseTracker,
+      resumeTracker: () => restartTrackerAfterCharacterChangeOrTime(1000)
+    })
+  );
+
   onDestroy(() => {
+    setHostReader(undefined);
     setHostPageManager(undefined);
     setHostBookmarkManager(undefined);
 
@@ -810,7 +820,7 @@
         scheduleReplication(StorageDataType.STATISTICS);
       }
 
-      if (bookmarkManager && getPeekPosition() === undefined) {
+      if (bookmarkManager && !isSavingSuspended()) {
         const data = {
           ...bookmarkManager.formatBookmarkData($rawBookData$.id, customReadingPointScrollOffset),
           exploredCharCount: Math.max(0, bookCharCount - 1),
@@ -1156,10 +1166,12 @@
   }
 
   async function bookmarkPage() {
-    if (getPeekPosition() !== undefined) return;
+    if (isSavingSuspended()) return;
 
     const bookId = getBookIdSync();
     if (!bookId || !bookmarkManager) return;
+
+    clearSaveDue();
 
     let data: BooksDbBookmarkData;
 

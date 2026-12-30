@@ -124,6 +124,10 @@ export class PageManagerPaginated implements PageManager {
   }
 
   scrollTo(scrollPos: number, isUser: boolean) {
+    // A last page is translated: scrolled to, another one would still be taken for it.
+    this.contentEl.style.removeProperty('transform');
+    this.translateX = 0;
+
     const scrollSizeProp = this.verticalMode ? 'scrollHeight' : 'scrollWidth';
     const viewportSize = this.verticalMode ? this.height : this.width;
     this.scrollOrTranslateToPos(scrollPos, this.scrollEl[scrollSizeProp], viewportSize, isUser);

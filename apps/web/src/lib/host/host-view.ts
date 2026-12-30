@@ -15,8 +15,21 @@ export interface HostView {
   /** The section as shown, if it is laid out. */
   liveSection(index: number): Element | undefined;
 
+  /** Whether `rect` comes before what the screen shows. */
+  isBeforeScreen(rect: DOMRect): boolean;
+
   /** Whether `rect` comes after what the screen shows. */
   isBeyondScreen(rect: DOMRect): boolean;
+
+  /** Lays the section out. The view may be another one afterwards: see `getHostView`. */
+  showSection(index: number): Promise<void>;
+
+  /** Brings `rect`, in a section laid out, on screen. */
+  showRect(rect: DOMRect): void;
+
+  scrollPosition(): number;
+
+  scrollTo(position: number): void;
 }
 
 let currentView: HostView | undefined;

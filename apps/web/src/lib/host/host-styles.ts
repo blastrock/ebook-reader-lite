@@ -5,6 +5,7 @@
  */
 
 import { HIGHLIGHT_NAME } from '$lib/host/host-lookup';
+import { SEARCH_HIGHLIGHT_NAME } from '$lib/host/host-search';
 
 // `::highlight()` needs a rule of its own: in a selector list, a WebView that does not know it would
 // drop the whole rule. It only colours the text: WebView 109 paints a highlight's background away
@@ -23,6 +24,10 @@ const hostStyles = `
 }
 
 .ttu-host ::highlight(${HIGHLIGHT_NAME}) {
+  color: rgb(128, 128, 128);
+}
+
+.ttu-host ::highlight(${SEARCH_HIGHLIGHT_NAME}) {
   color: rgb(128, 128, 128);
 }
 `;
