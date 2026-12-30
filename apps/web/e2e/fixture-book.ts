@@ -79,9 +79,10 @@ export async function buildFixtureBook() {
 
 /**
  * A two-chapter EPUB 3 (ttu's loader needs more than one manifest item) whose OPF `<metadata>` holds `metadataTitles`
- * verbatim: raw `dc:title` elements, or `''` for none.
+ * verbatim: raw `dc:title` elements, or `''` for none. `twinText` makes both chapters the same, with
+ * that text.
  */
-export async function buildTinyEpub(metadataTitles: string) {
+export async function buildTinyEpub(metadataTitles: string, twinText?: string) {
   configure({ useWebWorkers: false });
 
   const opf = `<?xml version="1.0" encoding="UTF-8"?>
@@ -96,8 +97,11 @@ ${metadataTitles}<dc:language>ja</dc:language></metadata>
   await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
   await writer.add('META-INF/container.xml', new TextReader(CONTAINER));
   await writer.add('OEBPS/content.opf', new TextReader(opf));
-  await writer.add('OEBPS/c1.xhtml', new TextReader(chapter(1, [FILLER])));
-  await writer.add('OEBPS/c2.xhtml', new TextReader(chapter(2, [FILLER])));
+  await writer.add('OEBPS/c1.xhtml', new TextReader(chapter(1, [twinText ?? FILLER])));
+  await writer.add(
+    'OEBPS/c2.xhtml',
+    new TextReader(twinText ? chapter(1, [twinText]) : chapter(2, [FILLER]))
+  );
   const blob = await writer.close();
 
   return Buffer.from(await blob.arrayBuffer());

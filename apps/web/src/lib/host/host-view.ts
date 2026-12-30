@@ -21,6 +21,9 @@ export interface HostView {
   /** Whether `rect` comes after what the screen shows. */
   isBeyondScreen(rect: DOMRect): boolean;
 
+  /** Resolves once the current section is laid out: a page turn may be loading it. */
+  ready(): Promise<void>;
+
   /** Lays the section out. The view may be another one afterwards: see `getHostView`. */
   showSection(index: number): Promise<void>;
 

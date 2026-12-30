@@ -16,7 +16,7 @@ export class HostViewPaginated implements HostView {
     private allSections: Element[],
     private sectionIndex$: BehaviorSubject<number>,
     private sectionReady$: Observable<unknown>,
-    /** Whether the current section is laid out. */
+    /** Whether the current section is laid out, rather than on its way. */
     private isReady: () => boolean,
     private virtualScrollPos$: BehaviorSubject<number>,
     private pageManager: PageManagerPaginated,
@@ -47,23 +47,24 @@ export class HostViewPaginated implements HostView {
     return this.verticalMode ? rect.top >= screen.bottom : rect.left >= screen.right;
   }
 
-  async showSection(index: number) {
-    const isCurrent = index === this.currentSection();
-
-    if (isCurrent && this.isReady()) {
-      return;
+  async ready() {
+    while (!this.isReady()) {
+      await new Promise<void>((resolve) => {
+        this.sectionReady$.pipe(take(1)).subscribe(() => resolve());
+      });
     }
+  }
 
-    const ready = new Promise<void>((resolve) => {
-      this.sectionReady$.pipe(take(1)).subscribe(() => resolve());
-    });
+  /** Never while another section loads: ttu would take the one loaded first for the one asked for. */
+  async showSection(index: number) {
+    await this.ready();
 
-    if (!isCurrent) {
+    while (index !== this.currentSection()) {
       this.sectionIndex$.next(index);
       // Before the section is laid out: ttu measures its paragraphs from this position.
       this.pageManager.scrollTo(0, false);
+      await this.ready();
     }
-    await ready;
   }
 
   /**

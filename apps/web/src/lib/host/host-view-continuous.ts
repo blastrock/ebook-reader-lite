@@ -47,8 +47,12 @@ export class HostViewContinuous implements HostView {
       : rect.top >= this.window.innerHeight - this.firstDimensionMargin;
   }
 
+  async ready() {
+    // The whole book is laid out.
+  }
+
   async showSection() {
-    // They all are laid out.
+    // As is every section.
   }
 
   /** In the middle of the screen. */

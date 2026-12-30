@@ -149,6 +149,8 @@
 
   let skipFirstHtmlLoad = true;
 
+  let readyCalculator: SectionCharacterStatsCalculator | undefined;
+
   let previousIntendedCount = 0;
 
   let useExploredCharCount = false;
@@ -270,7 +272,7 @@
             sections,
             sectionIndex$,
             sectionReady$,
-            () => allowDisplay,
+            isSectionReady,
             virtualScrollPos$,
             concretePageManager,
             (verticalMode ? height : width) + gap,
@@ -575,7 +577,17 @@
     dispatch('contentChange', scrollEl);
   }
 
+  /** Sections that are the same share one layout: ttu does not load the second one. */
+  function isSectionReady() {
+    return (
+      allowDisplay &&
+      readyCalculator === calculator &&
+      displayedHtml === (sections[sectionIndex$.getValue()]?.innerHTML || '')
+    );
+  }
+
   function onContentDisplayChange(_calculator: SectionCharacterStatsCalculator) {
+    readyCalculator = _calculator;
     _calculator.updateParagraphPos();
     exploredCharCount = _calculator.calcExploredCharCount(customReadingPointRange);
     sectionReady$.next(_calculator);

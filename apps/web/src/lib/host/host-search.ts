@@ -263,6 +263,7 @@ function isLocator(value: unknown): value is Locator {
 }
 
 async function showMatch({ locator }: Record<string, unknown>) {
+  await getHostView()?.ready();
   const view = getHostView();
 
   if (!view || !isLocator(locator)) {

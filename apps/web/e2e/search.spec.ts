@@ -5,7 +5,7 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
-import { CHAPTER_1, CHAPTER_2 } from './fixture-book';
+import { buildTinyEpub, CHAPTER_1, CHAPTER_2 } from './fixture-book';
 import {
   charBox,
   collectPageErrors,
@@ -335,6 +335,70 @@ for (const viewMode of VIEW_MODES) {
     });
   });
 }
+
+test.describe('search (chapters laid out one at a time)', () => {
+  test.beforeEach(async ({ page }) => {
+    await installRecordingHost(page);
+    await setViewMode(page, 'paginated');
+  });
+
+  for (const delay of [0, 50, 150, 300]) {
+    test(`shows a match ${delay} ms after a turn into another chapter`, async ({ page }) => {
+      const id = await ensureFixtureBook(page);
+      await openBook(page, id);
+      const before = await screenText(page);
+      const { matches } = await find(page, NAME);
+      await showMatch(page, matches[0]);
+
+      const isLastPage = () =>
+        page.evaluate(() => {
+          const { scrollTop, clientHeight, scrollHeight } =
+            document.querySelector('.book-content')!;
+          return scrollTop + 2 * clientHeight > scrollHeight;
+        });
+      while (!(await isLastPage())) {
+        await turnPages(page, 1);
+      }
+
+      const session = await page.context().newCDPSession(page);
+      await session.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+      await page.evaluate(
+        async ([locator, delay]) => {
+          window.ttuHost!.nextPage({});
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          await window.ttuHost!.showMatch({ locator });
+        },
+        [matches[0].locator, delay] as const
+      );
+      expect(await mark(page)).toEqual({ text: NAME, onScreen: true });
+
+      await endSearch(page);
+      expect(await screenText(page)).toEqual(before);
+    });
+  }
+
+  test('goes between two chapters that are the same', async ({ page }) => {
+    const twins = await buildTinyEpub('<dc:title>双子の本</dc:title>', '田中です。');
+    await page.route('**/twins.epub', (route) => route.fulfill({ body: twins }));
+    await page.goto('/host.html');
+    await page.waitForFunction(() => !!window.ttuHost?.listBooks);
+    const id = await page.evaluate(async () => {
+      await window.ttuHost!.importBooks({ urls: ['/twins.epub'] });
+      const books = (await window.ttuHost!.listBooks({})) as { id: number; title: string }[];
+      return books.find((book) => book.title === '双子の本')!.id;
+    });
+
+    await openBook(page, id);
+    const { matches } = await find(page, NAME);
+    expect(matches.map((match) => match.locator.section)).toEqual([0, 1]);
+    for (const match of [...matches, matches[0]]) {
+      await showMatch(page, match);
+      expect(await mark(page)).toEqual({ text: NAME, onScreen: true });
+    }
+    await endSearch(page);
+    expect((await mark(page)).text).toBe('');
+  });
+});
 
 test.describe('search (horizontal text in two columns)', () => {
   for (const viewMode of VIEW_MODES) {
