@@ -129,8 +129,9 @@ checkout builds this tree and installs it as the app's assets.
 
 Known quirks, all harmless: the SvelteKit service worker fails to register under the asset loader
 (an `Uncaught (in promise) TypeError` in the WebView console; do not chase it), and tapping
-another word while one is highlighted starts a new lookup, because the tap's mousedown clears the
-selection before `click` fires.
+a word while other text is selected (by a long press) starts a lookup instead of only dismissing,
+because the tap's mousedown clears the selection before `click` fires. The looked-up word itself is
+highlighted, not selected.
 
 ## Conventions
 
