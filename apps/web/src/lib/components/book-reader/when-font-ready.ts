@@ -19,7 +19,7 @@ function isFontLoaded(font: string) {
 
 /**
  * Resolves once the main font can be measured with: to true if it is loaded, to false if the text
- * will be laid out with another one.
+ * will be laid out with another one. Asks for the font: no text may be using it yet.
  */
 export async function whenFontReady(style: ReaderStyle, userFonts: UserFont[]) {
   const name = style.fontFamilyGroupOne;
@@ -29,22 +29,15 @@ export async function whenFontReady(style: ReaderStyle, userFonts: UserFont[]) {
     return true;
   }
 
-  return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(
-      () => {
-        logger.error(`Error loading primary Font: ${name}`);
-        resolve(false);
-      },
-      isStoredFont(name, userFonts) ? 30000 : 10000
-    );
-
-    document.fonts.addEventListener(
-      'loadingdone',
-      () => {
-        clearTimeout(timer);
-        resolve(isFontLoaded(font));
-      },
-      { once: true }
-    );
+  const timeout = new Promise<void>((resolve) => {
+    setTimeout(resolve, isStoredFont(name, userFonts) ? 30000 : 10000);
   });
+  await Promise.race([document.fonts.load(font, 'あ').catch(() => undefined), timeout]);
+
+  const isLoaded = isFontLoaded(font);
+  if (!isLoaded) {
+    logger.error(`Error loading primary Font: ${name}`);
+  }
+
+  return isLoaded;
 }

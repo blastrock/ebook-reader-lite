@@ -88,6 +88,9 @@
 
   let openedLayout = '';
 
+  /** Whether the font chosen is the one measured with. */
+  let isFontReady = true;
+
   let isLoading = true;
 
   let place: PagePlace | undefined;
@@ -166,6 +169,7 @@
 
   function pageLayout() {
     return {
+      key: isFontReady ? openedLayout : undefined,
       geometry: { vertical: verticalMode, stride: (verticalMode ? height : width) + GAP }
     };
   }
@@ -180,7 +184,7 @@
     openedContent = newContent;
     openedLayout = newLayout;
 
-    await Promise.all([whenFontReady(style, $userFonts$), tick()]);
+    [isFontReady] = await Promise.all([whenFontReady(style, $userFonts$), tick()]);
 
     if (isSameBook) {
       if (openedLayout === newLayout) {
@@ -203,6 +207,7 @@
   ) {
     reader?.destroy();
     reader = new PagedReader({
+      bookId,
       sections: Array.from(book.children),
       display,
       measure,

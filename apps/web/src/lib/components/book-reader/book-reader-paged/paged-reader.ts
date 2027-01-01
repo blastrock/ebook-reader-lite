@@ -5,6 +5,8 @@
  */
 
 import { Subject } from 'rxjs';
+import { MeasureAhead } from '$lib/components/book-reader/book-reader-paged/measure-ahead';
+import { pageCache } from '$lib/components/book-reader/book-reader-paged/page-cache';
 import { extendTable, PageTable } from '$lib/components/book-reader/book-reader-paged/page-table';
 import {
   cutWindow,
@@ -25,6 +27,9 @@ const PAGES_AFTER = 3;
 
 /** How long a page may take before the spinner replaces the one shown, in ms. */
 const SPINNER_DELAY = 300;
+
+/** Pieces measured between two writes of a page table that is not complete. */
+const PIECES_PER_SAVE = 10;
 
 /** A page shown, and the offsets it holds: from `start` to `end`, excluded. */
 export interface PagePlace {
@@ -49,9 +54,12 @@ interface PageWindow {
 
 export interface PagedLayout {
   geometry: PageGeometry;
+  /** What the page tables are kept under, or undefined when they must not be. */
+  key: string | undefined;
 }
 
 export interface PagedReaderOptions {
+  bookId: number;
   /** The sections of the book, whole. They are never displayed: only copies are. */
   sections: Element[];
   /** The element the pages are displayed in. Its parent shows one and hides the others. */
@@ -97,7 +105,14 @@ export class PagedReader implements PageManager, BookmarkManager {
 
   private readonly texts = new Map<number, SectionText>();
 
+  /** The page tables of the current layout, or what reads them from the cache. */
   private tables = new Map<number, PageTable>();
+
+  private loading = new Map<number, Promise<void>>();
+
+  private unsavedPieces = new Map<number, number>();
+
+  private readonly ahead: MeasureAhead;
 
   /** Bookmark units before each section, and in total. */
   private readonly counts: number[] = [];
@@ -121,6 +136,14 @@ export class PagedReader implements PageManager, BookmarkManager {
       total += this.textOf(section).count;
     }
     this.counts.push(total);
+
+    this.ahead = new MeasureAhead(options.sections.length, async (section) => {
+      const table = await this.loadTable(section);
+      if (!table.complete) {
+        await this.extend(section);
+      }
+      return table.complete;
+    });
   }
 
   get sections() {
@@ -208,6 +231,8 @@ export class PagedReader implements PageManager, BookmarkManager {
       const { section, offset } = this.anchor;
       this.layout = layout;
       this.tables = new Map();
+      this.loading = new Map();
+      this.unsavedPieces = new Map();
       this.displayed = undefined;
       await this.reach(section, offset);
       await this.show(section, offset, false);
@@ -216,6 +241,7 @@ export class PagedReader implements PageManager, BookmarkManager {
 
   destroy() {
     this.isDestroyed = true;
+    this.ahead.destroy();
     if (this.idleRequest !== undefined) {
       cancelIdleCallback(this.idleRequest);
     }
@@ -313,6 +339,7 @@ export class PagedReader implements PageManager, BookmarkManager {
 
   /** `isQuiet` when the page shown stays the same: there is nothing to wait for. */
   private move(action: () => Promise<void>, isQuiet = false) {
+    this.ahead.pause();
     const slow = setTimeout(() => this.isLoading$.next(!isQuiet), this.place ? SPINNER_DELAY : 0);
     const move = this.lastMove
       .then(() => (this.isDestroyed ? undefined : action()))
@@ -321,8 +348,10 @@ export class PagedReader implements PageManager, BookmarkManager {
       })
       .finally(() => {
         clearTimeout(slow);
-        if (this.lastMove === move) {
+        if (this.lastMove === move && !this.isDestroyed) {
           this.isLoading$.next(false);
+          // Once the page is painted.
+          requestAnimationFrame(() => requestAnimationFrame(() => this.ahead.resume()));
         }
       });
     this.lastMove = move;
@@ -330,20 +359,48 @@ export class PagedReader implements PageManager, BookmarkManager {
     return move;
   }
 
+  /** The table of a section, once `loadTable` is done. */
   private tableOf(section: number) {
-    let table = this.tables.get(section);
+    return this.tables.get(section)!;
+  }
 
-    if (!table) {
-      table = new PageTable(this.textOf(section).length);
-      this.tables.set(section, table);
+  /** The table of a section, from the cache if it is there. */
+  private async loadTable(section: number) {
+    const { tables, loading } = this;
+    const { key } = this.layout;
+
+    if (!loading.has(section)) {
+      const load = async () => {
+        const { length } = this.textOf(section);
+        const saved =
+          key === undefined ? undefined : await pageCache.load(this.options.bookId, key, section);
+        const isUsable = saved?.starts[0] === 0 && saved.starts[saved.starts.length - 1] <= length;
+
+        tables.set(section, new PageTable(length, isUsable ? saved : undefined));
+      };
+      loading.set(section, load());
     }
+    await loading.get(section);
 
-    return table;
+    return tables.get(section)!;
+  }
+
+  /** Keeps a table once it is complete, and from time to time before. */
+  private saveTable(section: number) {
+    const { key } = this.layout;
+    const table = this.tableOf(section);
+    const unsaved = (this.unsavedPieces.get(section) ?? 0) + 1;
+    const isDue = table.complete || unsaved >= PIECES_PER_SAVE;
+
+    this.unsavedPieces.set(section, isDue ? 0 : unsaved);
+    if (isDue && key !== undefined) {
+      void pageCache.save(this.options.bookId, key, section, table.save());
+    }
   }
 
   /** Measures a section until `isEnough`, or to its end. */
   private async measureUntil(section: number, isEnough: (table: PageTable) => boolean) {
-    const table = this.tableOf(section);
+    const table = await this.loadTable(section);
 
     while (!table.complete && !isEnough(table) && !this.isDestroyed) {
       await this.extend(section);
@@ -367,22 +424,28 @@ export class PagedReader implements PageManager, BookmarkManager {
   /** Measures the next pages of a section. One piece at a time: there is one place to do it. */
   private extend(section: number) {
     const { measure, sections } = this.options;
-    const { geometry } = this.layout;
+    const { layout } = this;
     const table = this.tableOf(section);
 
     const extending = this.lastMeasure.then(async () => {
-      if (table.complete || this.isDestroyed) {
+      if (table.complete || this.isDestroyed || layout !== this.layout) {
         return;
       }
+
+      performance.mark('ttu-measure');
 
       measure.id = sections[section].id;
       await extendTable(table, this.textOf(section), async (fragment) => {
         await loadImages(fragment);
         measure.replaceChildren(fragment);
-        return findPageStarts(measure, new SectionText(measure), geometry);
+        return findPageStarts(measure, new SectionText(measure), layout.geometry);
       });
       measure.replaceChildren();
       measure.removeAttribute('id');
+
+      if (layout === this.layout) {
+        this.saveTable(section);
+      }
     });
     this.lastMeasure = extending.catch(() => undefined);
 
@@ -415,6 +478,7 @@ export class PagedReader implements PageManager, BookmarkManager {
     }
     this.scrollToPlace();
     this.place$.next(this.place);
+    this.ahead.setSection(section);
     this.prepareNeighbours();
   }
 

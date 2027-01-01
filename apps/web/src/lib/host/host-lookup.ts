@@ -200,7 +200,9 @@ function annotatedText(paragraph: Element) {
  * book section.
  */
 function previousParagraphs(paragraph: Element, count: number) {
-  const root = paragraph.closest('.ttu-book-html-wrapper') ?? paragraph.closest('.book-content');
+  const root =
+    paragraph.closest('.ttu-book-html-wrapper') ??
+    Array.from(getHostView()?.sections() ?? []).find((section) => section.contains(paragraph));
   const found: Element[] = [];
 
   if (!root || count <= 0) {
