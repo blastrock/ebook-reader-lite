@@ -49,7 +49,7 @@ function collectAtoms(node: Node, atoms: Atom[], start: number) {
 }
 
 /** Index of the last item for which `test` is true, those before it passing too, or -1. */
-function lastIndexWhere(length: number, test: (index: number) => boolean) {
+export function lastIndexWhere(length: number, test: (index: number) => boolean) {
   let low = -1;
   let high = length - 1;
 
@@ -194,7 +194,8 @@ export class SectionText {
     return at;
   }
 
-  private atomIndexAt(offset: number) {
+  /** Index of the atom holding the character at `offset`. */
+  atomIndexAt(offset: number) {
     return lastIndexWhere(this.atoms.length, (i) => this.atoms[i].start <= offset);
   }
 
