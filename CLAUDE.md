@@ -20,10 +20,11 @@ It is not deployed as a website. Yomimoto embeds the static build:
   injects JS: anything new the app needs is a new command or event here.
 
 The "lite" is the point of the fork: here ttu is **only the reader**. The library (shelf,
-import, deletion, covers), the book manager, statistics and anything else that is collection
-management belong to the Flutter app, which runs ttu's own code for them through the headless
-`/host` route rather than showing ttu's pages. Do not build collection features here; expose a
-command for the app instead.
+import, deletion, covers) and anything else that is collection management belong to the Flutter app,
+which runs ttu's own import code through the headless `/host` route. ttu's book manager, cloud sync,
+statistics, custom reading point and events for browser extensions are gone; the stores they used
+stay in the `books` database, unused, so that its version does not change. Do not build collection
+features here; expose a command for the app instead.
 
 Upstream is in maintenance mode: its own commits are mostly `renovate[bot]` dependency bumps, and
 this fork does not follow them.
@@ -33,28 +34,43 @@ this fork does not follow them.
 - **Change whatever needs changing.** Staying close to upstream is not a goal, nor is being able to
   rebase onto it: edit, restructure or delete upstream code when that gives the better reader. The
   code that talks to the app lives under `apps/web/src/lib/host/`.
-- **Inert outside the app.** Everything is gated on `isHost()` (`window.flutter_inappwebview`
-  exists). Opened in a normal browser the reader behaves exactly like upstream.
+- **The host code is inert outside the app.** It is gated on `isHost()`
+  (`window.flutter_inappwebview` exists). In a normal browser the reader opens a book at
+  `b.html?id=N`, but nothing there imports one.
 - Upstream's deploy workflow, Dockerfile, nginx config and docker-compose are leftovers. They are
   unused.
 
 ## The host overlay (`apps/web/src/lib/host/`)
 
-| File               | Role                                                                                                                         |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `host-bridge.ts`   | Transport, `isHost()`, `PROTOCOL_VERSION`, command registry                                                                  |
-| `host-init.ts`     | `initHost()`, called from the root `+layout.svelte`; wires everything and sends `ready`                                      |
-| `host-debug.ts`    | Fake host for desktop browsers (see Testing)                                                                                 |
-| `host-styles.ts`   | `ttu-host` class on `<html>`, unselectable ruby annotations, selection colour                                                |
-| `host-page.ts`     | `nextPage` / `prevPage` (the reader page hands over its `PageManager`)                                                       |
-| `host-lookup.ts`   | Tap-to-lookup: the `tap` event, `highlight`, `clearSelection`, `getSelectedText`, `getContext`                               |
-| `host-position.ts` | Tap positions in bookmark units, the `peek` URL parameter                                                                    |
-| `host-theme.ts`    | `setTheme`: the app sets the reader's colours (`withHostTheme`, hooked into the reader page)                                 |
-| `host-library.ts`  | Library commands, run on the empty `/host` route in a headless WebView: `listBooks`, `getCover`, `importBooks`, `deleteBook` |
+| File                 | Role                                                                                                                         |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `host-bridge.ts`     | Transport, `isHost()`, `PROTOCOL_VERSION`, command registry                                                                  |
+| `host-init.ts`       | `initHost()`, called from the root `+layout.svelte`; wires everything and sends `ready`                                      |
+| `host-debug.ts`      | Fake host for desktop browsers (see Testing)                                                                                 |
+| `host-styles.ts`     | `ttu-host` class on `<html>`, unselectable ruby annotations, selection colour                                                |
+| `host-page.ts`       | `nextPage` / `prevPage` (the reader page hands over its `PageManager`)                                                       |
+| `host-lookup.ts`     | Tap-to-lookup: the `tap` event, `highlight`, `clearSelection`, `getSelectedText`, `getContext`                               |
+| `host-position.ts`   | Tap positions in bookmark units, the `peek` URL parameter                                                                    |
+| `host-theme.ts`      | `setTheme`: the app sets the reader's colours (`withHostTheme`, hooked into the reader page)                                 |
+| `host-view.ts`       | `HostView`: what the host needs from the open book, in either view mode (`host-view-paged.ts`, `host-view-continuous.ts`)    |
+| `host-highlights.ts` | Highlights, kept as places in the whole book and shown again when other elements are displayed                               |
+| `host-search.ts`     | Search in the open book: `find`, `showMatch`, `endSearch`                                                                    |
+| `host-open.ts`       | `prepareReader` and `openBook`: opening a book in a page already loaded                                                      |
+| `host-library.ts`    | Library commands, run on the empty `/host` route in a headless WebView: `listBooks`, `getCover`, `importBooks`, `deleteBook` |
 
 **Import.** `importBooks` reads each file's title first (`read-book-title.ts`, which shares the
 loaders' title rules) and skips, without loading it, a book whose title is already stored or
 earlier in the same import. It replies `{ imported, skipped }` (titles).
+
+**Opening ahead.** The app keeps a hidden WebView on `/host`. `prepareReader({ id })` loads the
+reader's code there and opens the book `id` completely: `requestAnimationFrame` does fire in a hidden
+WebView. `openBook({ id, peek })` then goes to a book with `goto`, without loading a page, or has
+nothing to do if it is the one prepared. It resolves once the book is shown. The importer and its
+libraries are only loaded by `importBooks`, for the start of the page to stay short.
+
+**Places.** `HostView` speaks of points (`DomPoint`) in the _whole_ sections of the book, never of
+what is displayed: in paged mode that is a copy of a few pages. A displayed place becomes one with
+`toReference`, and ranges become displayed ones with `toDisplayed`.
 
 **Transport.** Events go to the app with
 `flutter_inappwebview.callHandler('ttuHost', { type, ...payload })` (`sendToHost`, which waits for
@@ -92,6 +108,35 @@ stashed word in context.
 
 In host mode the book manager and statistics are not reachable: the app owns the library.
 
+## The paged view (`apps/web/src/lib/components/book-reader/book-reader-paged/`)
+
+Laying out a whole chapter takes ten seconds on an e-ink tablet, so only a few pages are ever in the
+DOM: the one shown, 2 before and 3 after, cut from the chapter at the start of a page.
+
+| File                       | Role                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `section-text.ts`          | Places in a section as offsets (characters without furigana, images and `<br>` counting for one) and their bookmark units |
+| `page-window.ts`           | `cutWindow` copies a part of a section so that it is laid out as in the whole; `findPageStarts`                           |
+| `page-table.ts`            | `PageTable`: where the pages of a section start; `extendTable` measures the next few                                      |
+| `page-cache.ts`            | The `ttu-pages` database                                                                                                  |
+| `measure-ahead.ts`         | Measures the current, next and previous sections while the browser is idle                                                |
+| `paged-reader.ts`          | `PagedReader`: opens, turns, lays out again. No Svelte                                                                    |
+| `book-reader-paged.svelte` | The elements, the settings, the keys, the bookmark icon                                                                   |
+
+- **Same breaks as the whole chapter.** What began on an earlier page does not begin again in a
+  window (no margin, padding, border or indent), and the last page of a window is never shown: a
+  paragraph may be cut on it. `e2e/pages.spec.ts` compares every page with the whole chapter.
+- **The displayed pages win.** `displayAround` compares their breaks with the table and corrects the
+  table, with a warning (`The pages of section N have moved`). In normal use it must never appear.
+- **Pages are measured in the flow of the page**, in a wrapper of no size. In an absolutely positioned
+  element, Chromium gives a line with furigana another height.
+- **`ttu-pages`** keeps, for each book, the prepared style sheet and the characters of each section,
+  and for its last four layouts the page tables. Everything in it can be worked out again. Its key
+  holds every value of `ReaderStyle`: a new setting that can move a page break goes in
+  `ReaderStyle`. Bump `PAGE_LAYOUT_VERSION` when cutting, measuring or `format-style-sheet.ts`
+  change.
+- A bookmark is the exact count before the page's first character.
+
 ## Commands
 
 Run from the repo root unless noted. Node and pnpm versions are pinned (`engine-strict=true`; CI
@@ -108,7 +153,7 @@ pnpm format                             # prettier --write .
 ```
 
 CI (`ci.yml`, every push and pull request) runs `pnpm eslint .`, `pnpm build` and the end-to-end
-tests. Upstream's `pnpm check` (svelte-check) already fails with about 42 errors; it is not
+tests. Upstream's `pnpm check` (svelte-check) already fails with 25 errors; it is not
 expected to pass, but do not add new errors to it.
 
 To try a change in the app: `tool/fetch_ttu.sh --local ../ebook-reader-lite` from the Yomimoto
@@ -120,9 +165,11 @@ checkout builds this tree and installs it as the app's assets.
   every event to the console, and commands can be called as `window.ttuHost.<command>({...})`.
 - **End-to-end (Playwright, `apps/web/e2e/`):** runs against the build served by
   `python3 -m http.server`, Chromium only. A recording `flutter_inappwebview` is defined before
-  the app loads (so the reader runs in host mode and events land in `window.__hostEvents`), and a
-  two-chapter fixture EPUB is generated in `fixture-book.ts`. Every case runs in both paginated
-  and continuous view modes. A change to tap positions or peek should come with a case here.
+  the app loads (so the reader runs in host mode and events land in `window.__hostEvents`), and two
+  fixture EPUBs are generated in `fixture-book.ts`: a small one, and one with a long chapter. What
+  depends on the view mode runs in both. A change to tap positions, peek, search or pages should come
+  with a case here. `bundle.ts` gives a page a module of `src/lib`, to test it alone. The suite also
+  passes with `--fully-parallel --workers=6`, in half the time.
 - Anything involving the real WebView (volume keys, the asset loader, the snackbar) is checked on
   a device or emulator through Yomimoto.
 
