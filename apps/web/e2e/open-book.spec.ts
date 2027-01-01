@@ -5,7 +5,9 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { LONG_BOOK, LONG_TITLE } from './fixture-book';
 import {
+  ensureBook,
   ensureFixtureBook,
   installRecordingHost,
   openBook,
@@ -96,21 +98,72 @@ for (const viewMode of VIEW_MODES) {
   });
 }
 
-test('a prepared book is not read again, another one is', async ({ page }) => {
+for (const viewMode of VIEW_MODES) {
+  test.describe(`a prepared book (${viewMode})`, () => {
+    let id: number;
+    let otherId: number;
+
+    test.beforeEach(async ({ page }) => {
+      await installRecordingHost(page);
+      await setViewMode(page, viewMode);
+      id = await ensureFixtureBook(page);
+      otherId = await ensureBook(page, LONG_BOOK, LONG_TITLE);
+      await openHost(page);
+      await page.evaluate((id) => window.ttuHost!.prepareReader({ id }), id);
+    });
+
+    test('is already open', async ({ page }) => {
+      const text = await pageText(page);
+      expect(text).toMatch(/^第1章/);
+      await page.evaluate(() => {
+        (document.querySelector('.book-content p') as HTMLElement).dataset.kept = '1';
+      });
+
+      await page.evaluate((id) => window.ttuHost!.openBook({ id }), id);
+
+      expect(await pageText(page)).toBe(text);
+      await expect(page.locator('.book-content [data-kept]')).toHaveCount(1);
+    });
+
+    test('opens at a peek position too, and then saves nothing', async ({ page }) => {
+      await page.evaluate((id) => window.ttuHost!.openBook({ id, peek: 2000 }), id);
+
+      expect(await pageText(page)).not.toMatch(/^第1章/);
+      await turnPages(page, 2);
+      await page.keyboard.press('b');
+      await page.waitForTimeout(300);
+      expect(await readBookmark(page, id)).toBeNull();
+    });
+
+    test('gives way to another one, whose bookmark is its own', async ({ page }) => {
+      const title = () => page.title();
+      const before = await title();
+
+      await page.evaluate((id) => window.ttuHost!.openBook({ id }), otherId);
+
+      expect(await pageText(page)).toMatch(/^▣/);
+      expect(await title()).not.toBe(before);
+      await turnPages(page, 4);
+      await page.waitForTimeout(600);
+      await page.keyboard.press('b');
+      await expect.poll(() => readBookmark(page, otherId)).not.toBeNull();
+      expect(await readBookmark(page, id)).toBeNull();
+      expect(await isKept(page)).toBe(true);
+    });
+  });
+}
+
+test('without a book to prepare, the reader opens any', async ({ page }) => {
   await installRecordingHost(page);
   const id = await ensureFixtureBook(page);
-  const reads = () => page.evaluate(() => performance.getEntriesByName('ttu-read-book').length);
 
-  await openHost(page);
-  await page.evaluate((id) => window.ttuHost!.prepareReader({ id }), id);
-  expect(await reads()).toBe(1);
-  await page.evaluate((id) => window.ttuHost!.openBook({ id }), id);
-  expect(await reads()).toBe(1);
+  for (const prepared of [{}, { id: 999 }]) {
+    await openHost(page);
+    await page.evaluate((args) => window.ttuHost!.prepareReader(args), prepared);
+    await page.evaluate((id) => window.ttuHost!.openBook({ id }), id);
 
-  await openHost(page);
-  await page.evaluate(() => window.ttuHost!.prepareReader({ id: 999 }));
-  await page.evaluate((id) => window.ttuHost!.openBook({ id }), id);
-  expect(await pageText(page)).toMatch(/^第1章/);
+    expect(await pageText(page)).toMatch(/^第1章/);
+  }
 });
 
 test('a book that is not there is refused', async ({ page }) => {

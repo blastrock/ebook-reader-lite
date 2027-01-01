@@ -4,7 +4,7 @@
  * All rights reserved.
  */
 
-import { combineLatest, from, map, type Observable } from 'rxjs';
+import { combineLatest, from, map } from 'rxjs';
 import {
   pageCache,
   type PreparedBook
@@ -15,18 +15,13 @@ import type { BooksDbBookData } from '$lib/data/database/books-db/versions/books
 import formatBookDataHtml from './format-book-data-html';
 import formatStyleSheet from './format-style-sheet';
 
-export interface LoadedBook extends PreparedBook {
-  /** The sections of the book, as its children. */
-  content: HTMLElement;
-}
-
 /** What the reader needs of a book. What takes time to work out is kept for the next opening. */
 export default function loadBookData(
   bookData: BooksDbBookData,
   parentSelector: string,
   isPaginated: boolean,
   blurMode: BlurMode
-): Observable<LoadedBook> {
+) {
   const { id, lastBookModified } = bookData;
 
   return combineLatest([

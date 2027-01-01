@@ -63,6 +63,7 @@
     confirmClose$,
     manualBookmark$,
     customThemes$,
+    hideSpoilerImageMode$,
     showCharacterCounter$,
     showPercentage$,
     enableVerticalFontKerning$,
@@ -98,11 +99,7 @@
   import { logger } from '$lib/data/logger';
   import { availableThemes } from '$lib/data/theme-option';
   import { ViewMode } from '$lib/data/view-mode';
-  import {
-    loadBook,
-    preparedBookData,
-    readBook
-  } from '$lib/functions/book-data-loader/prepared-book';
+  import loadBookData from '$lib/functions/book-data-loader/load-book-data';
   import { formatPageTitle } from '$lib/functions/format-page-title';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { readableToObservable } from '$lib/functions/rxjs/readable-to-observable';
@@ -160,7 +157,7 @@
   const rawBookData$ = bookId$.pipe(
     switchMap(async (id): Promise<BooksDbBookData | null | undefined> => {
       try {
-        const bookData = preparedBookData(id) ?? (await readBook(id));
+        const bookData = await database.getData(id);
 
         if (bookData?.language) {
           document.documentElement.lang = bookData.language;
@@ -220,7 +217,12 @@
 
       sectionList$.next(rawBookData.sections || []);
 
-      return loadBook(rawBookData);
+      return loadBookData(
+        rawBookData,
+        '.book-content',
+        $viewMode$ === ViewMode.Paginated,
+        $hideSpoilerImageMode$
+      );
     }),
     shareReplay({ refCount: true, bufferSize: 1 })
   );
@@ -681,28 +683,31 @@
 
 {#if $bookData$ && $rawBookData$}
   <StyleSheetRenderer styleSheet={$bookData$.styleSheet} />
-  <BookReader
-    bookId={$rawBookData$.id}
-    content={$bookData$.content}
-    counts={$bookData$.counts}
-    width={$containerViewportWidth$ ?? 0}
-    height={$containerViewportHeight$ ?? 0}
-    {style}
-    {colours}
-    viewMode={$viewMode$}
-    autoPositionOnResize={$autoPositionOnResize$}
-    autoBookmark={$autoBookmark$}
-    autoBookmarkTime={$autoBookmarkTime$}
-    multiplier={$multiplier$}
-    bind:exploredCharCount
-    bind:bookCharCount
-    bind:isBookmarkScreen
-    bind:bookmarkData
-    bind:autoScroller
-    bind:bookmarkManager
-    bind:pageManager
-    on:bookmark={bookmarkPage}
-  />
+  <!-- Another view at each opening: the same book may be opened at another place. -->
+  {#key $bookData$}
+    <BookReader
+      bookId={$rawBookData$.id}
+      content={$bookData$.content}
+      counts={$bookData$.counts}
+      width={$containerViewportWidth$ ?? 0}
+      height={$containerViewportHeight$ ?? 0}
+      {style}
+      {colours}
+      viewMode={$viewMode$}
+      autoPositionOnResize={$autoPositionOnResize$}
+      autoBookmark={$autoBookmark$}
+      autoBookmarkTime={$autoBookmarkTime$}
+      multiplier={$multiplier$}
+      bind:exploredCharCount
+      bind:bookCharCount
+      bind:isBookmarkScreen
+      bind:bookmarkData
+      bind:autoScroller
+      bind:bookmarkManager
+      bind:pageManager
+      on:bookmark={bookmarkPage}
+    />
+  {/key}
   {$initBookmarkData$ ?? ''}
   {$setBackgroundColor$ ?? ''}
   {$setWritingMode$ ?? ''}
