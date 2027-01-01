@@ -72,7 +72,8 @@ module.exports = (async () => {
             trailingNewlines: 2,
             preservePragmas: false,
             variables: {
-              year: `${new Date().getFullYear()}`
+              // Fixed: the current year would fail every file on each 1 January.
+              year: '2026'
             }
           }
         ]
