@@ -39,8 +39,6 @@ interface SectionText {
 interface HostReader {
   /** Saves the bookmark on the page shown. */
   save(): Promise<void>;
-  pauseTracker(): void;
-  resumeTracker(): void;
 }
 
 /** A page of the book, as the user left it. */
@@ -276,7 +274,6 @@ async function showMatch({ locator }: Record<string, unknown>) {
     const saved = saveDue ? reader?.save() : undefined;
 
     pageLeft = page;
-    reader?.pauseTracker();
     await saved;
   }
 
@@ -315,7 +312,6 @@ async function endSearch() {
   await nextFrame();
   await nextFrame();
   pageLeft = undefined;
-  reader?.resumeTracker();
 }
 
 /** Runs `command` once those before it are done, so that each finds the page as they left it. */

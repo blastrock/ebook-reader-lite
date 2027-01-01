@@ -64,16 +64,16 @@ export class SectionCharacterStatsCalculator {
     this.calculator.updateParagraphPos(this.virtualScrollPos$.getValue());
   }
 
-  calcExploredCharCount(customReadingPointRange: Range | undefined) {
+  charCountToPoint(point: Range) {
+    return this.calculator
+      ? this.getSectionStartCount() + this.calculator.getCharCountToPoint(point)
+      : -1;
+  }
+
+  calcExploredCharCount() {
     if (dev && this.getPageGap() === 0) {
       // Scroll position must be beyond text size for character count increment
       throw new Error('Formula assumes non-zero page gap');
-    }
-
-    if (customReadingPointRange && this.calculator) {
-      return (
-        this.getSectionStartCount() + this.calculator.getCharCountToPoint(customReadingPointRange)
-      );
     }
 
     const offset = this.verticalMode ? 0 : -this.screenSize;
@@ -136,12 +136,12 @@ export class SectionCharacterStatsCalculator {
     };
   }
 
-  getOffsetToRange(customReadingPointRange: Range | undefined, columns: number) {
-    if (!customReadingPointRange) {
+  getOffsetToRange(range: Range | undefined, columns: number) {
+    if (!range) {
       return 0;
     }
 
-    const rect = customReadingPointRange.getBoundingClientRect();
+    const rect = range.getBoundingClientRect();
 
     if (this.verticalMode) {
       return 1 - rect.left / this.screenSizeMirrored;

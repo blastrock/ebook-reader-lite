@@ -14,8 +14,8 @@ import initZipSettings from './utils/init-zip-settings';
 initZipSettings();
 
 /**
- * The title `importData` would store `file` under, read without loading the
- * book: only the files that name it. Formats are told apart as `importData`
+ * The title `importBooks` would store `file` under, read without loading the
+ * book: only the files that name it. Formats are told apart as `importBooks`
  * does. Usually a string, but the XML parser may read a title as a number,
  * a boolean, an array or an object, and the loaders store it as it is.
  */

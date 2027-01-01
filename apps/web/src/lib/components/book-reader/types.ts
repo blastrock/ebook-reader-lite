@@ -14,20 +14,9 @@ export interface AutoScroller {
 }
 
 export interface BookmarkManager {
-  formatBookmarkData: (
-    bookId: number,
-    customReadingPointScrollOffset: number
-  ) => BooksDbBookmarkData;
+  formatBookmarkData: (bookId: number) => BooksDbBookmarkData;
 
-  formatBookmarkDataByRange: (
-    bookId: number,
-    customReadingPointRange: Range | undefined
-  ) => BooksDbBookmarkData;
-
-  scrollToBookmark: (
-    bookmarkData: BooksDbBookmarkData,
-    customReadingPointScrollOffset?: number
-  ) => void;
+  scrollToBookmark: (bookmarkData: BooksDbBookmarkData) => void;
 
   /** Bookmark character count before the text node containing `range`. */
   charCountAtRange: (range: Range) => number;
@@ -37,6 +26,4 @@ export interface PageManager {
   nextPage: () => void;
 
   prevPage: () => void;
-
-  updateSectionDataByOffset: (offset: number) => void;
 }

@@ -3,22 +3,20 @@
   import { nextChapter$ } from '$lib/components/book-reader/book-toc/book-toc';
   import HtmlRenderer from '$lib/components/html-renderer.svelte';
   import type { BooksDbBookmarkData } from '$lib/data/database/books-db/versions/books-db';
-  import { SECTION_CHANGE } from '$lib/data/events';
   import { isStoredFont } from '$lib/data/fonts';
   import { FuriganaStyle } from '$lib/data/furigana-style';
   import { logger } from '$lib/data/logger';
   import {
     disableWheelNavigation$,
     firstDimensionMargin$,
-    selectionToBookmarkEnabled$,
     skipKeyDownListener$,
     swipeThreshold$,
     userFonts$
   } from '$lib/data/store';
   import type { TextMarginMode } from '$lib/data/text-margin-mode';
-  import { clearRange, createRange, pulseElement } from '$lib/functions/range-util';
+  import { createRange } from '$lib/functions/range-util';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
-  import { getExternalTargetElement, isMobile$ } from '$lib/functions/utils';
+  import { isMobile$ } from '$lib/functions/utils';
   import { isSaveDue, markSaveDue } from '$lib/host/host-search';
   import { setHostView } from '$lib/host/host-view';
   import { HostViewPaginated } from '$lib/host/host-view-paginated';
@@ -45,7 +43,7 @@
   import { BookmarkManagerPaginated } from './bookmark-manager-paginated';
   import { PageManagerPaginated } from './page-manager-paginated';
   import { SectionCharacterStatsCalculator } from './section-character-stats-calculator';
-  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+  import { createEventDispatcher, onDestroy } from 'svelte';
 
   export let htmlContent: string;
 
@@ -119,14 +117,9 @@
 
   export let autoBookmarkTime: number;
 
-  export let customReadingPointRange: Range | undefined;
-
-  export let showCustomReadingPoint: boolean;
-
   const dispatch = createEventDispatcher<{
     bookmark: void;
     contentChange: HTMLElement;
-    trackerPause: void;
   }>();
 
   let scrollEl: HTMLElement | undefined;
@@ -288,113 +281,7 @@
     document.body.classList.add(cssClassOverflowHidden);
   }
 
-  $: updateAfterCustomReadingPointUpdate(customReadingPointRange);
-
-  /** Experimental Code - May be removed any time without warning */
-  onMount(() => document.addEventListener('ttu-action', handleAction, false));
-
-  async function handleAction({ detail }: any) {
-    if (!detail.type || !calculator || !concretePageManager) {
-      return;
-    }
-
-    if (detail.type === 'cue') {
-      const targetSection = getTargetSection(detail.selector);
-
-      if (targetSection === -1) {
-        return;
-      }
-
-      const currentSection = sectionIndex$.getValue();
-
-      if (currentSection !== targetSection) {
-        const waitForSection = new Promise<void>((resolve) => {
-          sectionReady$.pipe(take(1)).subscribe(() => resolve());
-        });
-
-        sectionIndex$.next(targetSection);
-        concretePageManager.scrollTo(0, false);
-
-        await waitForSection;
-      }
-
-      const scrollPos = getTargetScrollPos(calculator, detail.selector);
-
-      if (scrollPos < 0) {
-        return;
-      }
-
-      concretePageManager.scrollTo(scrollPos, true);
-
-      if (currentSection !== targetSection) {
-        document.dispatchEvent(new CustomEvent(SECTION_CHANGE));
-      }
-    } else if (detail.type === 'pauseTracker') {
-      const targetSection = getTargetSection(detail.selector);
-
-      if (targetSection === -1) {
-        return;
-      }
-
-      if (targetSection !== sectionIndex$.getValue()) {
-        dispatch('trackerPause');
-        return;
-      }
-
-      const scrollPos = getTargetScrollPos(calculator, detail.selector);
-
-      if (scrollPos < 0) {
-        return;
-      }
-
-      const currentScrollPos = calculator.getScrollPosByCharCount(
-        calculator.calcExploredCharCount(customReadingPointRange)
-      );
-
-      if (scrollPos !== currentScrollPos) {
-        dispatch('trackerPause');
-      }
-    }
-  }
-
-  function getTargetSection(selector: string) {
-    let targetSection = -1;
-
-    for (let index = 0, { length } = sections; index < length; index += 1) {
-      const element = getExternalTargetElement(sections[index], selector);
-
-      if (element) {
-        targetSection = index;
-        break;
-      }
-    }
-
-    return targetSection;
-  }
-
-  function getTargetScrollPos(
-    calculatorInstance: SectionCharacterStatsCalculator,
-    selector: string
-  ) {
-    const targetElement = getExternalTargetElement(document, selector);
-    const nodeRange = document.createRange();
-
-    if (!targetElement) {
-      return -1;
-    }
-
-    nodeRange.setStart(targetElement, 0);
-    nodeRange.setEnd(targetElement, targetElement.childNodes.length);
-
-    return calculatorInstance.getScrollPosByCharCount(
-      calculatorInstance.calcExploredCharCount(nodeRange)
-    );
-  }
-  /** Experimental Code - May be removed or changed any time without warning */
-
   onDestroy(() => {
-    document.removeEventListener('ttu-action', handleAction, false);
-
     document.body.classList.remove(cssClassOverflowHidden);
     setHostView(undefined);
 
@@ -425,26 +312,14 @@
   pageChange$.pipe(takeUntil(destroy$)).subscribe((isUser) => {
     if (!calculator) return;
 
-    if (!isResizing) {
-      showCustomReadingPoint = false;
-
-      pulseElement(customReadingPointRange?.endContainer?.parentElement, 'remove', 1);
-
-      customReadingPointRange = undefined;
-    }
-
-    exploredCharCount = calculator.calcExploredCharCount(customReadingPointRange);
+    exploredCharCount = calculator.calcExploredCharCount();
 
     if (isUser) {
       previousIntendedCount = exploredCharCount;
-
-      if ($selectionToBookmarkEnabled$) {
-        clearRange(window);
-      }
     }
 
     bookmarkData.then((data) => {
-      useExploredCharCount = isUser || !!customReadingPointRange;
+      useExploredCharCount = isUser;
       updateBookmarkScreen(data);
     });
   });
@@ -500,25 +375,12 @@
       concretePageManager?.flipPage(multiplier as -1 | 1);
     });
 
-  function updateAfterCustomReadingPointUpdate(updatedCustomReadingPosition: Range | undefined) {
-    if (!calculator) {
-      return;
-    }
-
-    exploredCharCount = calculator.calcExploredCharCount(updatedCustomReadingPosition);
-    previousIntendedCount = exploredCharCount;
-
-    updateSectionData(updatedCustomReadingPosition);
-  }
-
-  function updateSectionData(updatedCustomReadingRange: Range | undefined) {
+  function updateSectionData(range: Range | undefined) {
     if (!concretePageManager || !calculator) {
       return;
     }
 
-    concretePageManager.updateSectionDataByOffset(
-      calculator.getOffsetToRange(updatedCustomReadingRange, columnCount)
-    );
+    concretePageManager.updateSectionDataByOffset(calculator.getOffsetToRange(range, columnCount));
   }
 
   function onHtmlLoad() {
@@ -589,7 +451,7 @@
   function onContentDisplayChange(_calculator: SectionCharacterStatsCalculator) {
     readyCalculator = _calculator;
     _calculator.updateParagraphPos();
-    exploredCharCount = _calculator.calcExploredCharCount(customReadingPointRange);
+    exploredCharCount = _calculator.calcExploredCharCount();
     sectionReady$.next(_calculator);
 
     if (scrollWhenReady) {

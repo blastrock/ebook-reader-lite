@@ -4,11 +4,14 @@
  * All rights reserved.
  */
 
-import type { FsHandle, RemoteContext } from '$lib/data/storage/storage-source-manager';
+import type {
+  FsHandle,
+  RemoteContext
+} from '$lib/data/database/books-db/versions/removed-features';
 
 import type { DBSchema } from 'idb';
-import type { ReadingGoal } from '$lib/data/reading-goal';
-import type { StorageKey } from '$lib/data/storage/storage-types';
+import type { ReadingGoal } from '$lib/data/database/books-db/versions/removed-features';
+import type { StorageKey } from '$lib/data/database/books-db/versions/removed-features';
 
 interface BooksDbV5BookData {
   id: number;

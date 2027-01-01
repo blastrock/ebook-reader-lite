@@ -5,21 +5,14 @@
  */
 
 import {
-  faBug,
-  faChartLine,
   faCog,
   faDoorOpen,
-  faFileArrowUp,
-  faFileZipper,
-  faFolderPlus,
   faHashtag,
   faImages,
-  faSignOutAlt,
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons';
 
 export const mergeEntries = {
-  MANAGE: { routeId: '/manage', label: 'Manager', icon: faSignOutAlt, title: 'Go to Book Manager' },
   SETTINGS: {
     routeId: '/settings',
     label: 'Settings',
@@ -27,12 +20,6 @@ export const mergeEntries = {
     title: 'Go to Reader Settings'
   },
   EXIT: { routeId: '', label: 'Exit', icon: faDoorOpen, title: 'Exit the reader' },
-  STATISTICS: {
-    routeId: '/statistics',
-    label: 'Statistics',
-    icon: faChartLine,
-    title: 'Go to Statistics'
-  },
   JUMP_TO_POSITION: {
     routeId: '',
     label: 'Jump',
@@ -50,14 +37,5 @@ export const mergeEntries = {
     label: 'Domain Hint',
     icon: faTriangleExclamation,
     title: 'Old Domain used'
-  },
-  BUG_REPORT: { routeId: '', label: 'Bug Report', icon: faBug, title: 'Report an Issue' },
-  FOLDER_IMPORT: {
-    routeId: '',
-    label: 'Import Folder(s)',
-    icon: faFolderPlus,
-    title: 'Import from Folder'
-  },
-  FILE_IMPORT: { routeId: '', label: 'Import File(s)', icon: faFileArrowUp, title: 'Import Files' },
-  BACKUP_IMPORT: { routeId: '', label: 'Import Backup', icon: faFileZipper, title: 'Import Backup' }
+  }
 };

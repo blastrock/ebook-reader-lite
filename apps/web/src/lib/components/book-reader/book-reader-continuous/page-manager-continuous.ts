@@ -21,10 +21,6 @@ export class PageManagerContinuous implements PageManager {
     this.scrollByPercent(-0.95);
   }
 
-  updateSectionDataByOffset() {
-    // no-op
-  }
-
   scrollTo(pos: number) {
     this.window.scrollTo({
       [this.verticalMode ? 'left' : 'top']: pos

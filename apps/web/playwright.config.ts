@@ -25,7 +25,7 @@ export default defineConfig({
   projects: [{ name: 'chromium' }],
   webServer: {
     command: `python3 -m http.server ${port} --bind 127.0.0.1 --directory build`,
-    url: `http://127.0.0.1:${port}/manage.html`,
+    url: `http://127.0.0.1:${port}/host.html`,
     reuseExistingServer: !process.env.CI,
     // http.server prints a traceback for every request the browser aborts.
     stderr: 'ignore'

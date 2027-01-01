@@ -1,21 +1,16 @@
 <script lang="ts">
-  import {
-    faBookOpenReader,
-    faClock,
-    faDatabase,
-    faDoorOpen
-  } from '@fortawesome/free-solid-svg-icons';
+  import { faBookOpenReader, faDatabase, faDoorOpen } from '@fortawesome/free-solid-svg-icons';
   import Fa from 'svelte-fa';
-  import { mergeEntries } from '$lib/components/merged-header-icon/merged-entries';
   import MergedHeaderIcon from '$lib/components/merged-header-icon/merged-header-icon.svelte';
   import Ripple from '$lib/components/ripple.svelte';
   import { baseHeaderClasses, baseIconClasses, pxScreen } from '$lib/css-classes';
   import { isHost, sendToHost } from '$lib/host/host-bridge';
 
+  /** The page to go back to, empty when the settings were opened first. */
   export let leavePageLink: string;
   export let activeSettings: string;
 
-  $: exitsToHost = isHost() && leavePageLink.endsWith(mergeEntries.MANAGE.routeId);
+  $: exitsToHost = isHost() && !leavePageLink;
 
   const settingItems = [
     {
@@ -25,10 +20,6 @@
     {
       label: 'Data',
       icon: faDatabase
-    },
-    {
-      label: 'Statistics',
-      icon: faClock
     }
   ];
 </script>
@@ -53,7 +44,7 @@
       <button class={baseIconClasses} title="Exit" on:click={() => sendToHost('exit')}>
         <Fa icon={faDoorOpen} />
       </button>
-    {:else}
+    {:else if leavePageLink}
       <MergedHeaderIcon {leavePageLink} />
     {/if}
   </div>

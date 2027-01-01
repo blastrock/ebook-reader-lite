@@ -11,16 +11,9 @@
   import { isStoredFont } from '$lib/data/fonts';
   import { FuriganaStyle } from '$lib/data/furigana-style';
   import { logger } from '$lib/data/logger';
-  import {
-    customReadingPointEnabled$,
-    disableWheelNavigation$,
-    skipKeyDownListener$,
-    userFonts$
-  } from '$lib/data/store';
+  import { disableWheelNavigation$, skipKeyDownListener$, userFonts$ } from '$lib/data/store';
   import type { TextMarginMode } from '$lib/data/text-margin-mode';
   import { prependValue } from '$lib/functions/file-loaders/epub/generate-epub-html';
-  import { getReferencePoints } from '$lib/functions/range-util';
-  import { getExternalTargetElement } from '$lib/functions/utils';
   import { isSaveDue, markSaveDue } from '$lib/host/host-search';
   import { setHostView } from '$lib/host/host-view';
   import { HostViewContinuous } from '$lib/host/host-view-continuous';
@@ -44,7 +37,7 @@
     tap,
     timer
   } from 'rxjs';
-  import { createEventDispatcher, onDestroy, onMount } from 'svelte';
+  import { createEventDispatcher, onDestroy } from 'svelte';
   import Fa from 'svelte-fa';
   import type { AutoScroller, BookmarkManager, PageManager } from '../types';
   import { AutoScrollerContinuous } from './auto-scroller-continuous';
@@ -127,18 +120,9 @@
 
   export let pageManager: PageManager | undefined;
 
-  export let customReadingPoint: number;
-
-  export let customReadingPointLeft: number;
-
-  export let customReadingPointTop: number;
-
-  export let customReadingPointScrollOffset: number;
-
   const dispatch = createEventDispatcher<{
     bookmark: void;
     contentChange: HTMLElement;
-    trackerPause: void;
   }>();
 
   let allowDisplay = false;
@@ -261,111 +245,7 @@
     }
   }
 
-  $: if ($customReadingPointEnabled$ && contentEl && Number.isFinite(customReadingPoint)) {
-    updateCustomReadingPointPosition();
-    onScroll();
-    updateSectionProgress();
-  }
-
-  /** Experimental Code - May be removed any time without warning */
-  onMount(() => document.addEventListener('ttu-action', handleAction, false));
-
-  function handleAction({ detail }: any) {
-    if (!detail.type) {
-      return;
-    }
-
-    if (detail.type === 'cue') {
-      const { scroll, rect } = needScroll(detail.selector, detail.scrollMode);
-
-      if (!scroll) {
-        return;
-      }
-
-      willNavigate = true;
-
-      if (verticalMode) {
-        window.scrollBy({
-          left: -(
-            window.innerWidth -
-            rect.right -
-            (firstDimensionMargin || 0) -
-            customReadingPointScrollOffset -
-            (!customReadingPointScrollOffset ||
-            (customReadingPointScrollOffset && scrollAdjustment > customReadingPointScrollOffset)
-              ? scrollAdjustment
-              : 0)
-          ),
-          top: 0,
-          behavior: detail.scrollBehavior || 'instant'
-        });
-      } else {
-        window.scrollBy({
-          left: 0,
-          top:
-            rect.top -
-            (firstDimensionMargin || 0) -
-            customReadingPointScrollOffset -
-            (!customReadingPointScrollOffset ||
-            (customReadingPointScrollOffset && scrollAdjustment > customReadingPointScrollOffset)
-              ? scrollAdjustment
-              : 0),
-          behavior: detail.scrollBehavior || 'instant'
-        });
-      }
-    } else if (
-      detail.type === 'pauseTracker' &&
-      needScroll(detail.selector, detail.scrollMode).scroll
-    ) {
-      dispatch('trackerPause');
-    }
-  }
-
-  function needScroll(selector: string, scrollMode: string) {
-    const targetElement = getExternalTargetElement(document, selector, !verticalMode);
-
-    if (!targetElement || !contentEl) {
-      return { scroll: false, rect: { top: 0, right: 0, bottom: 0, left: 0 } };
-    }
-
-    const rect = targetElement.getBoundingClientRect();
-
-    if (!scrollMode || scrollMode === 'Always') {
-      return { scroll: true, rect };
-    }
-
-    const footerElement = verticalMode ? null : document.getElementById('ttu-page-footer');
-    const {
-      elTopReferencePoint,
-      elLeftReferencePoint,
-      elBottomReferencePoint,
-      elRightReferencePoint
-    } = getReferencePoints(
-      window,
-      contentEl,
-      verticalMode,
-      firstDimensionMargin,
-      !verticalMode && footerElement
-        ? Number.parseFloat(getComputedStyle(footerElement).height.replace('px', ''))
-        : 0
-    );
-
-    if (verticalMode) {
-      return {
-        scroll: rect.left <= elLeftReferencePoint || rect.right >= elRightReferencePoint,
-        rect
-      };
-    }
-
-    return {
-      scroll: rect.top <= elTopReferencePoint || rect.bottom >= elBottomReferencePoint,
-      rect
-    };
-  }
-  /** Experimental Code - May be removed any time without warning */
-
   onDestroy(() => {
-    document.removeEventListener('ttu-action', handleAction, false);
     setHostView(undefined);
 
     destroy$.next();
@@ -390,60 +270,14 @@
     .subscribe(() => {
       if (!calculator || !pageManagerConcrete) return;
 
-      const scrollPos =
-        calculator.getScrollPosByCharCount(prevIntendedCharCount) +
-        (verticalMode ? customReadingPointScrollOffset : -customReadingPointScrollOffset);
+      const scrollPos = calculator.getScrollPosByCharCount(prevIntendedCharCount);
       isResizeScroll = true;
       pageManagerConcrete.scrollTo(scrollPos);
     });
 
-  function updateCustomReadingPointPosition() {
-    if (!$customReadingPointEnabled$ || !contentEl) {
-      return;
-    }
-
-    const {
-      elLeftReferencePoint,
-      elTopReferencePoint,
-      elRightReferencePoint,
-      elBottomReferencePoint,
-      firstDimensionMargin: firstDimensionMarginValue,
-      pointGap
-    } = getReferencePoints(window, contentEl, verticalMode, firstDimensionMargin);
-
-    if (verticalMode) {
-      customReadingPointTop = elTopReferencePoint;
-      customReadingPointLeft = Math.min(
-        Math.max(
-          firstDimensionMarginValue +
-            (elRightReferencePoint - elLeftReferencePoint) * (customReadingPoint / 100) -
-            2,
-          elLeftReferencePoint + pointGap
-        ),
-        elRightReferencePoint - 2
-      );
-      customReadingPointScrollOffset =
-        window.innerWidth - firstDimensionMarginValue - customReadingPointLeft;
-
-      return;
-    }
-
-    customReadingPointTop = Math.min(
-      Math.max(
-        firstDimensionMarginValue +
-          (elBottomReferencePoint - elTopReferencePoint) * (customReadingPoint / 100),
-        firstDimensionMarginValue
-      ),
-      elBottomReferencePoint - pointGap * 1.5
-    );
-    customReadingPointLeft = elLeftReferencePoint;
-    customReadingPointScrollOffset = customReadingPointTop - firstDimensionMarginValue;
-  }
-
   function onContentDisplayChange(_calculator: CharacterStatsCalculator) {
     _calculator.updateParagraphPos();
-    updateCustomReadingPointPosition();
-    exploredCharCount = _calculator.calcExploredCharCount(customReadingPointScrollOffset);
+    exploredCharCount = _calculator.calcExploredCharCount();
 
     if (scrollWhenReady) {
       scrollWhenReady = false;
@@ -455,7 +289,7 @@
           }
 
           prevIntendedCharCount = data.exploredCharCount || 0;
-          bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+          bookmarkManager.scrollToBookmark(data);
         })
         .finally(() => {
           if (autoBookmark) {
@@ -528,26 +362,12 @@
 
       entry.progress = verticalMode
         ? (Math.min(
-            Math.max(
-              rect.right +
-                (firstDimensionMargin || 0) -
-                window.innerWidth +
-                customReadingPointScrollOffset,
-              0
-            ),
+            Math.max(rect.right + (firstDimensionMargin || 0) - window.innerWidth, 0),
             rect.width
           ) /
             (rect.width || 1)) *
           100
-        : (Math.abs(
-            Math.min(
-              Math.max(
-                rect.top - (firstDimensionMargin || 0) - customReadingPointScrollOffset,
-                -rect.height
-              ),
-              0
-            )
-          ) /
+        : (Math.abs(Math.min(Math.max(rect.top - (firstDimensionMargin || 0), -rect.height), 0)) /
             (rect.height || 1)) *
           100;
 
@@ -568,7 +388,7 @@
     requestAnimationFrame(() => {
       if (!calculator) return;
 
-      exploredCharCount = calculator.calcExploredCharCount(customReadingPointScrollOffset);
+      exploredCharCount = calculator.calcExploredCharCount();
 
       if (!isResizeScroll && exploredCharCount) {
         prevIntendedCharCount = exploredCharCount;
@@ -644,29 +464,11 @@
 
     if (verticalMode) {
       window.scrollBy(
-        -(
-          window.innerWidth -
-          rect.right -
-          (firstDimensionMargin || 0) -
-          customReadingPointScrollOffset -
-          (!customReadingPointScrollOffset ||
-          (customReadingPointScrollOffset && scrollAdjustment > customReadingPointScrollOffset)
-            ? scrollAdjustment
-            : 0)
-        ),
+        -(window.innerWidth - rect.right - (firstDimensionMargin || 0) - scrollAdjustment),
         0
       );
     } else {
-      window.scrollBy(
-        0,
-        rect.top -
-          (firstDimensionMargin || 0) -
-          customReadingPointScrollOffset -
-          (!customReadingPointScrollOffset ||
-          (customReadingPointScrollOffset && scrollAdjustment > customReadingPointScrollOffset)
-            ? scrollAdjustment
-            : 0)
-      );
+      window.scrollBy(0, rect.top - (firstDimensionMargin || 0) - scrollAdjustment);
     }
   });
 </script>

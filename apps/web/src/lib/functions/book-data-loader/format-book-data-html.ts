@@ -7,8 +7,8 @@
 import { BlurMode } from '$lib/data/blur-mode';
 import type { BooksDbBookData } from '$lib/data/database/books-db/versions/books-db';
 import { Observable } from 'rxjs';
-import { BaseStorageHandler } from '$lib/data/storage/handler/base-handler';
 import buildDummyBookImage from '$lib/functions/file-loaders/utils/build-dummy-book-image';
+import { imageMimeType } from '$lib/functions/file-loaders/utils/image-mime-type';
 import { isElementGaiji } from '$lib/functions/is-element-gaiji';
 import { map } from 'rxjs/operators';
 import {
@@ -48,9 +48,7 @@ function getHtmlWithImageSource(bookData: BooksDbBookData, isPaginated: boolean)
 
     Object.entries(blobs).forEach(([key, value]) => {
       const url = URL.createObjectURL(
-        value.type
-          ? value
-          : new Blob([value], { type: BaseStorageHandler.getImageMimeTypeFromExtension(key) })
+        value.type ? value : new Blob([value], { type: imageMimeType(key) })
       );
       const dummyUrl = buildDummyBookImage(key);
 

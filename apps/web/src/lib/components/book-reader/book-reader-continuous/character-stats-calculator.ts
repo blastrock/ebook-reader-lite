@@ -108,8 +108,8 @@ export class CharacterStatsCalculator {
     );
   }
 
-  calcExploredCharCount(customReadingPointScrollOffset = 0) {
-    return this.getCharCountByScrollPos(this.scrollPos + customReadingPointScrollOffset);
+  calcExploredCharCount() {
+    return this.getCharCountByScrollPos(this.scrollPos);
   }
 
   getCharCountByScrollPos(scrollPos: number) {
@@ -146,8 +146,8 @@ export class CharacterStatsCalculator {
     return formatPos(this.paragraphPos[index], this.direction) || 0;
   }
 
-  getCharCountToPoint(customReadingPoint: Range) {
-    const index = Math.max(0, binarySearchNodeInRange(this.paragraphs, customReadingPoint));
+  getCharCountToPoint(point: Range) {
+    const index = Math.max(0, binarySearchNodeInRange(this.paragraphs, point));
     return this.accumulatedCharCount[index - 1] || 0;
   }
 

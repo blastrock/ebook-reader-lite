@@ -4,11 +4,9 @@
  * All rights reserved.
  */
 
-import { getStorageHandler } from '$lib/data/storage/storage-handler-factory';
-import { StorageKey } from '$lib/data/storage/storage-types';
 import { database } from '$lib/data/store';
 import readBookTitle from '$lib/functions/file-loaders/read-book-title';
-import { importData } from '$lib/functions/replication/replicator';
+import { importBooks as importFiles } from '$lib/functions/import-books';
 import { registerHostCommand } from '$lib/host/host-bridge';
 
 function blobToDataUrl(blob: Blob) {
@@ -83,7 +81,10 @@ async function importBooks({ urls }: Record<string, unknown>) {
     }
 
     if (title !== undefined) {
-      if (seen.has(title) || (await db.getKeyFromIndex('data', 'title', title)) !== undefined) {
+      if (
+        seen.has(title) ||
+        (await db.getKeyFromIndex('data', 'title', title as string)) !== undefined
+      ) {
         skipped.push(String(title));
         continue;
       }
@@ -95,12 +96,7 @@ async function importBooks({ urls }: Record<string, unknown>) {
   }
 
   if (toImport.length) {
-    const error = await importData(
-      document,
-      getStorageHandler(window, StorageKey.BROWSER),
-      toImport,
-      new AbortController().signal
-    );
+    const error = await importFiles(document, toImport);
 
     if (error) {
       throw new Error(error);
@@ -115,22 +111,7 @@ async function deleteBook({ id }: Record<string, unknown>) {
     throw new Error('deleteBook: id must be a number');
   }
 
-  const db = await database.db;
-  const book = await db.get('data', id);
-  if (!book) {
-    return;
-  }
-
-  const { error } = await database.deleteData(
-    [id],
-    new Map([[id, book.title]]),
-    new AbortController().signal,
-    false
-  );
-
-  if (error) {
-    throw new Error(error);
-  }
+  await database.deleteBook(id);
 }
 
 export function initHostLibrary() {

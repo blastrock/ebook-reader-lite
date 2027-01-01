@@ -5,7 +5,7 @@
   import { basePath, clearConsoleOnReload } from '$lib/data/env';
   import { dialogManager, type Dialog } from '$lib/data/dialog-manager';
   import { userFontsCacheName, type UserFont } from '$lib/data/fonts';
-  import { fontFamilyGroupOne$, isOnline$, userFonts$ } from '$lib/data/store';
+  import { fontFamilyGroupOne$, userFonts$ } from '$lib/data/store';
   import { dummyFn, isMobile, isMobile$ } from '$lib/functions/utils';
   import { MetaTags } from 'svelte-meta-tags';
   import { onMount } from 'svelte';
@@ -87,8 +87,6 @@
 
   onMount(initHost);
 </script>
-
-<svelte:window bind:online={$isOnline$} />
 
 <MetaTags
   title="ッツ Ebook Reader"

@@ -47,14 +47,7 @@ export class BookmarkManagerPaginated implements BookmarkManager {
   }
 
   formatBookmarkData(bookId: number): BooksDbBookmarkData {
-    return this.formatBookmarkDataByRange(bookId, undefined);
-  }
-
-  formatBookmarkDataByRange(
-    bookId: number,
-    customReadingPointRange: Range | undefined
-  ): BooksDbBookmarkData {
-    const exploredCharCount = this.calculator.calcExploredCharCount(customReadingPointRange);
+    const exploredCharCount = this.calculator.calcExploredCharCount();
     const bookCharCount = this.calculator.charCount;
 
     return {
@@ -66,6 +59,6 @@ export class BookmarkManagerPaginated implements BookmarkManager {
   }
 
   charCountAtRange(range: Range) {
-    return this.calculator.calcExploredCharCount(range);
+    return this.calculator.charCountToPoint(range);
   }
 }

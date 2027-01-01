@@ -10,8 +10,8 @@
   import { dummyFn } from '$lib/functions/utils';
 
   export let leavePageLink = '';
-  export let items = [mergeEntries.MANAGE, mergeEntries.SETTINGS, mergeEntries.BUG_REPORT];
-  export let mergeTo = mergeEntries.MANAGE;
+  export let items = [mergeEntries.SETTINGS];
+  export let mergeTo = mergeEntries.EXIT;
   export let disableRouteNavigation = false;
 
   const dispatch = createEventDispatcher<{ action: string }>();
@@ -23,11 +23,7 @@
   function handleActionMenuItem(target: string) {
     dispatch('action', target);
 
-    if (
-      !(target === mergeEntries.FILE_IMPORT.label || target === mergeEntries.FOLDER_IMPORT.label)
-    ) {
-      menuElm.toggleOpen();
-    }
+    menuElm.toggleOpen();
 
     if (!disableRouteNavigation) {
       const action = actionItems.find((item) => item.label === target);

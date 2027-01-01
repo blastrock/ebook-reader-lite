@@ -5,8 +5,8 @@
  */
 
 import type { DBSchema } from 'idb';
-import type { FsHandle } from '$lib/data/storage/storage-source-manager';
-import type { StorageKey } from '$lib/data/storage/storage-types';
+import type { FsHandle } from '$lib/data/database/books-db/versions/removed-features';
+import type { StorageKey } from '$lib/data/database/books-db/versions/removed-features';
 
 interface BooksDbV4BookData {
   id: number;

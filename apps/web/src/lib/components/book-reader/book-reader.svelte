@@ -112,18 +112,6 @@
 
   export let isBookmarkScreen: boolean;
 
-  export let customReadingPoint: number;
-
-  export let customReadingPointTop: number;
-
-  export let customReadingPointLeft: number;
-
-  export let customReadingPointScrollOffset: number;
-
-  export let customReadingPointRange: Range | undefined;
-
-  export let showCustomReadingPoint: boolean;
-
   let showBlurMessage = false;
 
   let wakeLock: WakeLockSentinel | undefined;
@@ -320,13 +308,8 @@
       bind:autoScroller
       bind:bookmarkManager
       bind:pageManager
-      bind:customReadingPoint
-      bind:customReadingPointTop
-      bind:customReadingPointLeft
-      bind:customReadingPointScrollOffset
       on:contentChange={(ev) => contentEl$.next(ev.detail)}
       on:bookmark
-      on:trackerPause
     />
   {:else}
     <BookReaderPaginated
@@ -366,11 +349,8 @@
       bind:bookmarkData
       bind:bookmarkManager
       bind:pageManager
-      bind:customReadingPointRange
-      bind:showCustomReadingPoint
       on:contentChange={(ev) => contentEl$.next(ev.detail)}
       on:bookmark
-      on:trackerPause
     />
   {/if}
 </div>
