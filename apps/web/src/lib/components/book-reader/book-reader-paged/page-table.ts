@@ -1,0 +1,122 @@
+/**
+ * @license BSD-3-Clause
+ * Copyright (c) 2026, ッツ Reader Authors
+ * All rights reserved.
+ */
+
+import { cutWindow } from '$lib/components/book-reader/book-reader-paged/page-window';
+import {
+  lastIndexWhere,
+  type SectionText
+} from '$lib/components/book-reader/book-reader-paged/section-text';
+import { PARAGRAPH } from '$lib/host/host-text';
+
+/** A page table as it is stored. */
+export interface SavedPageTable {
+  starts: Uint32Array;
+  complete: boolean;
+}
+
+/** Lays a fragment out as pages, out of sight, and gives the offsets in it at which they start. */
+export type Measure = (fragment: DocumentFragment) => Promise<number[]>;
+
+/** Pages measured at a time: few, for the reader does nothing else meanwhile. */
+const PIECE_PAGES = 4;
+
+/** Characters of a page while none has been measured. */
+const DEFAULT_PAGE = 400;
+
+/** The offsets at which the pages of a section start, as far as they are known. */
+export class PageTable {
+  private known: number[];
+
+  private isComplete: boolean;
+
+  constructor(
+    /** The length of the section. */
+    readonly length: number,
+    saved?: SavedPageTable
+  ) {
+    this.known = saved?.starts.length ? Array.from(saved.starts) : [0];
+    this.isComplete = !!saved?.complete;
+  }
+
+  get starts(): readonly number[] {
+    return this.known;
+  }
+
+  /** Whether every page is known. Otherwise the end of the last one is not. */
+  get complete() {
+    return this.isComplete;
+  }
+
+  /** The page holding `offset`, or undefined while its end is not known. */
+  pageAt(offset: number) {
+    const page = lastIndexWhere(this.known.length, (i) => this.known[i] <= Math.max(offset, 0));
+
+    return page === this.known.length - 1 && !this.isComplete ? undefined : page;
+  }
+
+  /** Where `page` ends. */
+  endOf(page: number) {
+    return this.known[page + 1] ?? this.length;
+  }
+
+  append(starts: number[], complete: boolean) {
+    this.known.push(...starts);
+    this.isComplete = complete;
+  }
+
+  save(): SavedPageTable {
+    return { starts: Uint32Array.from(this.known), complete: this.isComplete };
+  }
+}
+
+/** The end of the paragraph holding `offset`, if it is at most `limit` characters further. */
+function endOfParagraph(text: SectionText, offset: number, limit: number) {
+  const first = text.atomIndexAt(offset);
+  const block = text.atoms[first].node.parentElement?.closest(PARAGRAPH);
+
+  for (let index = first + 1; index < text.atoms.length; index += 1) {
+    const { node, start } = text.atoms[index];
+
+    if (start - offset > limit) {
+      return undefined;
+    }
+    if (node.parentElement?.closest(PARAGRAPH) !== block) {
+      return start;
+    }
+  }
+
+  return text.length - offset > limit ? undefined : text.length;
+}
+
+/** Adds the next few pages to a table that is not complete. */
+export async function extendTable(table: PageTable, text: SectionText, measure: Measure) {
+  const from = table.starts[table.starts.length - 1];
+  const average = table.starts.length > 1 ? from / (table.starts.length - 1) : DEFAULT_PAGE;
+  let size = Math.ceil(PIECE_PAGES * Math.max(average, 1));
+
+  for (;;) {
+    const target = from + size;
+    const paragraphEnd = target < text.length ? endOfParagraph(text, target, size) : text.length;
+    const to = paragraphEnd ?? target;
+    const starts = (await measure(cutWindow(text, from, to))).map((start) => from + start);
+
+    if (to >= text.length) {
+      table.append(starts.slice(1), true);
+      return;
+    }
+
+    // The end of the last page is unknown: the next piece starts with it. When a paragraph is cut,
+    // its last lines may have moved too, and the page before is the last one to trust.
+    const known = starts.slice(1, paragraphEnd === undefined ? -1 : undefined);
+
+    if (known.length && known[known.length - 1] > from) {
+      table.append(known, false);
+      return;
+    }
+
+    size *= 2;
+  }
+}

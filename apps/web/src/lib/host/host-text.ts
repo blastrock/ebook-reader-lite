@@ -21,7 +21,8 @@ export interface TextSpan {
 }
 
 /** What separates two paragraphs. By name: a detached element has no computed style. */
-const PARAGRAPH = 'p, h1, h2, h3, h4, h5, h6, li, dt, dd, td, th, blockquote, figcaption, div';
+export const PARAGRAPH =
+  'p, h1, h2, h3, h4, h5, h6, li, dt, dd, td, th, blockquote, figcaption, div';
 
 export function isInRubyAnnotation(node: Node) {
   return !!node.parentElement?.closest('rt, rp');
