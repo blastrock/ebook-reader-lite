@@ -25,19 +25,18 @@ management belong to the Flutter app, which runs ttu's own code for them through
 `/host` route rather than showing ttu's pages. Do not build collection features here; expose a
 command for the app instead.
 
-Upstream is in maintenance mode. Its own commits (mostly `renovate[bot]` dependency bumps) still
-arrive through `upstream`.
+Upstream is in maintenance mode: its own commits are mostly `renovate[bot]` dependency bumps, and
+this fork does not follow them.
 
 ### Fork ground rules
 
-- **Stay rebaseable.** Fork commits are a linear stack on top of upstream. The overlay lives in
-  new files under `apps/web/src/lib/host/`; upstream files only get small hooks (an import and a
-  call, an extra interface method, an `isHost()` branch). Keep each hook as small as possible so
-  rebases stay cheap. Do not reformat or refactor upstream code on the side.
+- **Change whatever needs changing.** Staying close to upstream is not a goal, nor is being able to
+  rebase onto it: edit, restructure or delete upstream code when that gives the better reader. The
+  code that talks to the app lives under `apps/web/src/lib/host/`.
 - **Inert outside the app.** Everything is gated on `isHost()` (`window.flutter_inappwebview`
   exists). Opened in a normal browser the reader behaves exactly like upstream.
 - Upstream's deploy workflow, Dockerfile, nginx config and docker-compose are leftovers. They are
-  unused; leave them unless they get in the way of a rebase.
+  unused.
 
 ## The host overlay (`apps/web/src/lib/host/`)
 
