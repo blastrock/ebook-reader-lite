@@ -17,8 +17,6 @@
   import BookReaderContinuous from '$lib/components/book-reader/book-reader-continuous/book-reader-continuous.svelte';
   import { pxReader } from '$lib/components/book-reader/css-classes';
   import type { BooksDbBookmarkData } from '$lib/data/database/books-db/versions/books-db';
-  import type { FuriganaStyle } from '$lib/data/furigana-style';
-  import type { TextMarginMode } from '$lib/data/text-margin-mode';
   import { ViewMode } from '$lib/data/view-mode';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { reduceToEmptyString } from '$lib/functions/rxjs/reduce-to-empty-string';
@@ -27,6 +25,7 @@
   import { logger } from '$lib/data/logger';
   import { imageLoadingState } from './image-loading-state';
   import { reactiveElements } from './reactive-elements';
+  import type { ReaderColours, ReaderStyle } from './reader-style';
   import type { AutoScroller, BookmarkManager, PageManager } from './types';
   import BookReaderPaginated from './book-reader-paginated/book-reader-paginated.svelte';
   import { enableReaderWakeLock$, enableTapEdgeToFlip$ } from '$lib/data/store';
@@ -38,57 +37,11 @@
 
   export let height: number;
 
-  export let verticalMode: boolean;
+  export let style: ReaderStyle;
 
-  export let fontFeatureSettings: string;
-
-  export let verticalTextOrientation: string;
-
-  export let prioritizeReaderStyles: boolean;
-
-  export let enableTextJustification: boolean;
-
-  export let enableTextWrapPretty: boolean;
-
-  export let textIndentation: number;
-
-  export let textMarginMode: TextMarginMode;
-
-  export let textMarginValue: number;
-
-  export let fontColor: string;
-
-  export let backgroundColor: string;
-
-  export let hintFuriganaFontColor: string;
-
-  export let hintFuriganaShadowColor: string;
-
-  export let fontFamilyGroupOne: string;
-
-  export let fontFamilyGroupTwo: string;
-
-  export let fontWeight: number | null;
-
-  export let fontSize: number;
-
-  export let lineHeight: number;
-
-  export let hideSpoilerImage: boolean;
-
-  export let hideFurigana: boolean;
-
-  export let furiganaStyle: FuriganaStyle;
-
-  export let secondDimensionMaxValue: number;
-
-  export let firstDimensionMargin: number;
+  export let colours: ReaderColours;
 
   export let autoPositionOnResize: boolean;
-
-  export let avoidPageBreak: boolean;
-
-  export let pageColumns: number;
 
   export let autoBookmark: boolean;
 
@@ -112,6 +65,8 @@
 
   export let isBookmarkScreen: boolean;
 
+  let { verticalMode, firstDimensionMargin, secondDimensionMaxValue } = style;
+
   let showBlurMessage = false;
 
   let wakeLock: WakeLockSentinel | undefined;
@@ -125,6 +80,8 @@
   const height$ = new Subject<number>();
 
   const containerEl$ = writableSubject<HTMLElement | null>(null);
+
+  $: ({ verticalMode, firstDimensionMargin, secondDimensionMaxValue } = style);
 
   $: heightModifer =
     firstDimensionMargin && ViewMode.Paginated === viewMode && !verticalMode
@@ -177,8 +134,8 @@
     mergeMap((document) => {
       const reactiveElementsFn = reactiveElements(
         document,
-        furiganaStyle,
-        hideSpoilerImage,
+        style.furiganaStyle,
+        style.hideSpoilerImage,
         navigator.standalone || window.matchMedia('(display-mode: fullscreen)').matches
       );
       return contentEl$.pipe(mergeMap((contentEl) => reactiveElementsFn(contentEl)));
@@ -261,9 +218,9 @@
   <div
     class="fixed top-12 right-4 p-2 border max-w-[90vw] z-[1]"
     style:writing-mode="horizontal-tb"
-    style:color={fontColor}
-    style:background-color={backgroundColor}
-    style:border-color={fontColor}
+    style:color={colours.fontColor}
+    style:background-color={colours.backgroundColor}
+    style:border-color={colours.fontColor}
   >
     The reader is currently blurred due to an external application (e. g. exstatic)
   </div>
@@ -272,31 +229,10 @@
   {#if viewMode === ViewMode.Continuous}
     <BookReaderContinuous
       {htmlContent}
+      {style}
+      {colours}
       width={$contentViewportWidth$ ?? 0}
       height={$contentViewportHeight$ ?? 0}
-      {verticalMode}
-      {fontFeatureSettings}
-      {verticalTextOrientation}
-      {prioritizeReaderStyles}
-      {enableTextJustification}
-      {enableTextWrapPretty}
-      {fontColor}
-      {backgroundColor}
-      {hintFuriganaFontColor}
-      {hintFuriganaShadowColor}
-      {fontFamilyGroupOne}
-      {fontFamilyGroupTwo}
-      {fontWeight}
-      {fontSize}
-      {lineHeight}
-      {textIndentation}
-      {textMarginMode}
-      {textMarginValue}
-      {hideSpoilerImage}
-      {hideFurigana}
-      {furiganaStyle}
-      {secondDimensionMaxValue}
-      {firstDimensionMargin}
       {autoPositionOnResize}
       {autoBookmark}
       {autoBookmarkTime}
@@ -314,35 +250,13 @@
   {:else}
     <BookReaderPaginated
       {htmlContent}
+      {style}
+      {colours}
       width={$contentViewportWidth$ ?? 0}
       height={$contentViewportHeight$ ?? 0}
-      {verticalMode}
-      {fontFeatureSettings}
-      {verticalTextOrientation}
-      {prioritizeReaderStyles}
-      {enableTextJustification}
-      {enableTextWrapPretty}
-      {fontColor}
-      {backgroundColor}
-      {hintFuriganaFontColor}
-      {hintFuriganaShadowColor}
-      {fontFamilyGroupOne}
-      {fontFamilyGroupTwo}
-      {fontWeight}
-      {fontSize}
-      {lineHeight}
-      {textIndentation}
-      {textMarginMode}
-      {textMarginValue}
-      {hideSpoilerImage}
-      {hideFurigana}
-      {furiganaStyle}
       loadingState={$imageLoadingState$ ?? true}
-      {avoidPageBreak}
-      {pageColumns}
       {autoBookmark}
       {autoBookmarkTime}
-      {firstDimensionMargin}
       bind:exploredCharCount
       bind:bookCharCount
       bind:isBookmarkScreen

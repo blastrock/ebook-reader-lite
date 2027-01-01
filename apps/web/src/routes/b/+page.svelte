@@ -19,6 +19,7 @@
   import { goto } from '$app/navigation';
   import { faSpinner } from '@fortawesome/free-solid-svg-icons';
   import BookReader from '$lib/components/book-reader/book-reader.svelte';
+  import type { ReaderColours, ReaderStyle } from '$lib/components/book-reader/reader-style';
   import type {
     AutoScroller,
     BookmarkManager,
@@ -323,6 +324,37 @@
     browser && $enableTapEdgeToFlip$ && isPaginated && $verticalMode$
       ? limitToRange(convertRemToPixels(window, 0.5), window.innerWidth, $firstDimensionMargin$)
       : ($firstDimensionMargin$ ?? 0);
+
+  $: style = {
+    verticalMode: $verticalMode$,
+    fontFeatureSettings,
+    verticalTextOrientation,
+    prioritizeReaderStyles: $prioritizeReaderStyles$,
+    enableTextJustification: $enableTextJustification$,
+    enableTextWrapPretty: $enableTextWrapPretty$,
+    fontFamilyGroupOne: $fontFamilyGroupOne$,
+    fontFamilyGroupTwo: $fontFamilyGroupTwo$,
+    fontWeight: $fontWeight$,
+    fontSize: $fontSize$,
+    lineHeight: $lineHeight$,
+    textIndentation: $textIndentation$,
+    textMarginMode: $textMarginMode$,
+    textMarginValue: $textMarginValue$,
+    hideFurigana: $hideFurigana$,
+    furiganaStyle: $furiganaStyle$,
+    hideSpoilerImage: $hideSpoilerImage$,
+    secondDimensionMaxValue: $secondDimensionMaxValue$,
+    firstDimensionMargin,
+    avoidPageBreak: $avoidPageBreak$,
+    pageColumns: $pageColumns$
+  } satisfies ReaderStyle;
+
+  $: colours = {
+    fontColor: $themeOption$?.fontColor,
+    backgroundColor: $backgroundColor$,
+    hintFuriganaFontColor: $themeOption$?.hintFuriganaFontColor,
+    hintFuriganaShadowColor: $themeOption$?.hintFuriganaShadowColor
+  } satisfies ReaderColours;
 
   $: tapButtonHeight = `calc(100% - ${showHeader ? 5 : 4}rem)`;
 
@@ -656,33 +688,10 @@
     htmlContent={$bookData$.htmlContent}
     width={$containerViewportWidth$ ?? 0}
     height={$containerViewportHeight$ ?? 0}
-    {fontFeatureSettings}
-    {verticalTextOrientation}
-    prioritizeReaderStyles={$prioritizeReaderStyles$}
-    enableTextJustification={$enableTextJustification$}
-    enableTextWrapPretty={$enableTextWrapPretty$}
-    verticalMode={$verticalMode$}
-    fontColor={$themeOption$?.fontColor}
-    backgroundColor={$backgroundColor$}
-    hintFuriganaFontColor={$themeOption$?.hintFuriganaFontColor}
-    hintFuriganaShadowColor={$themeOption$?.hintFuriganaShadowColor}
-    fontFamilyGroupOne={$fontFamilyGroupOne$}
-    fontFamilyGroupTwo={$fontFamilyGroupTwo$}
-    fontWeight={$fontWeight$}
-    fontSize={$fontSize$}
-    lineHeight={$lineHeight$}
-    textIndentation={$textIndentation$}
-    textMarginMode={$textMarginMode$}
-    textMarginValue={$textMarginValue$}
-    hideSpoilerImage={$hideSpoilerImage$}
-    hideFurigana={$hideFurigana$}
-    furiganaStyle={$furiganaStyle$}
+    {style}
+    {colours}
     viewMode={$viewMode$}
-    secondDimensionMaxValue={$secondDimensionMaxValue$}
-    {firstDimensionMargin}
     autoPositionOnResize={$autoPositionOnResize$}
-    avoidPageBreak={$avoidPageBreak$}
-    pageColumns={$pageColumns$}
     autoBookmark={$autoBookmark$}
     autoBookmarkTime={$autoBookmarkTime$}
     multiplier={$multiplier$}

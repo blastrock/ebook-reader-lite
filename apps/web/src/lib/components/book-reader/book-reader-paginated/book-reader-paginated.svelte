@@ -3,9 +3,6 @@
   import { nextChapter$ } from '$lib/components/book-reader/book-toc/book-toc';
   import HtmlRenderer from '$lib/components/html-renderer.svelte';
   import type { BooksDbBookmarkData } from '$lib/data/database/books-db/versions/books-db';
-  import { isStoredFont } from '$lib/data/fonts';
-  import { FuriganaStyle } from '$lib/data/furigana-style';
-  import { logger } from '$lib/data/logger';
   import {
     disableWheelNavigation$,
     firstDimensionMargin$,
@@ -13,7 +10,6 @@
     swipeThreshold$,
     userFonts$
   } from '$lib/data/store';
-  import type { TextMarginMode } from '$lib/data/text-margin-mode';
   import { createRange } from '$lib/functions/range-util';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { isMobile$ } from '$lib/functions/utils';
@@ -39,7 +35,14 @@
   } from 'rxjs';
   import Fa from 'svelte-fa';
   import { swipe } from 'svelte-gestures';
+  import {
+    contentClasses,
+    contentStyle,
+    type ReaderColours,
+    type ReaderStyle
+  } from '../reader-style';
   import type { BookmarkManager, PageManager } from '../types';
+  import { whenFontReady } from '../when-font-ready';
   import { BookmarkManagerPaginated } from './bookmark-manager-paginated';
   import { PageManagerPaginated } from './page-manager-paginated';
   import { SectionCharacterStatsCalculator } from './section-character-stats-calculator';
@@ -51,47 +54,9 @@
 
   export let height: number;
 
-  export let verticalMode: boolean;
+  export let style: ReaderStyle;
 
-  export let fontFeatureSettings: string;
-
-  export let verticalTextOrientation: string;
-
-  export let prioritizeReaderStyles: boolean;
-
-  export let enableTextJustification: boolean;
-
-  export let enableTextWrapPretty: boolean;
-
-  export let fontColor: string;
-
-  export let backgroundColor: string;
-
-  export let hintFuriganaFontColor: string;
-
-  export let hintFuriganaShadowColor: string;
-
-  export let fontFamilyGroupOne: string;
-
-  export let fontFamilyGroupTwo: string;
-
-  export let fontWeight: number | null;
-
-  export let fontSize: number;
-
-  export let lineHeight: number;
-
-  export let textIndentation: number;
-
-  export let textMarginMode: TextMarginMode;
-
-  export let textMarginValue: number;
-
-  export let hideSpoilerImage: boolean;
-
-  export let hideFurigana: boolean;
-
-  export let furiganaStyle: FuriganaStyle;
+  export let colours: ReaderColours;
 
   export let loadingState: boolean;
 
@@ -107,12 +72,6 @@
 
   export let isBookmarkScreen = false;
 
-  export let avoidPageBreak = true;
-
-  export let pageColumns: number;
-
-  export let firstDimensionMargin: number;
-
   export let autoBookmark = false;
 
   export let autoBookmarkTime: number;
@@ -121,6 +80,10 @@
     bookmark: void;
     contentChange: HTMLElement;
   }>();
+
+  let { verticalMode, avoidPageBreak, pageColumns } = style;
+
+  $: ({ verticalMode, avoidPageBreak, pageColumns } = style);
 
   let scrollEl: HTMLElement | undefined;
 
@@ -155,8 +118,6 @@
   let bookmarkLeftAdjustment: string | undefined;
 
   let bookmarkRightAdjustment: string | undefined;
-
-  let fontLoadingAdded = false;
 
   let currentSectionId = '';
 
@@ -405,31 +366,7 @@
     previousIntendedCount = 0;
     bookCharCount = calculator.charCount;
 
-    let fontLoaded = false;
-
-    try {
-      fontLoaded = document.fonts.check(`${fontSize}px ${fontFamilyGroupOne || 'serif'}`);
-    } catch (error: any) {
-      logger.error(`Error checking Font Load: ${error.message}`);
-      fontLoaded = true;
-    }
-
-    if (fontLoaded || fontLoadingAdded) {
-      triggerContentChange();
-    } else if (!fontLoadingAdded) {
-      fontLoadingAdded = true;
-
-      const timeout = isStoredFont(fontFamilyGroupOne, $userFonts$) ? 30000 : 10000;
-      const fontLoadTimer = setTimeout(() => {
-        logger.error(`Error loading primary Font: ${fontFamilyGroupOne}`);
-        triggerContentChange();
-      }, timeout);
-
-      document.fonts.addEventListener('loadingdone', () => {
-        clearTimeout(fontLoadTimer);
-        triggerContentChange();
-      });
-    }
+    whenFontReady(style, $userFonts$).then(triggerContentChange);
   }
 
   function triggerContentChange() {
@@ -579,28 +516,8 @@
 
 <div
   bind:this={scrollEl}
-  style:color={fontColor}
-  style:font-size="{fontSize}px"
-  style:line-height={lineHeight}
-  style:padding-top={!verticalMode && firstDimensionMargin
-    ? `${firstDimensionMargin}px`
-    : undefined}
-  style:padding-bottom={!verticalMode && firstDimensionMargin
-    ? `${firstDimensionMargin}px`
-    : undefined}
-  style:padding-left={verticalMode && firstDimensionMargin
-    ? `${firstDimensionMargin}px`
-    : undefined}
-  style:padding-right={verticalMode && firstDimensionMargin
-    ? `${firstDimensionMargin}px`
-    : undefined}
   style:max-width={width ? `${width}px` : undefined}
   style:max-height={verticalMode && height ? `${height}px` : undefined}
-  style:--font-family-serif={fontFamilyGroupOne}
-  style:--font-family-sans-serif={fontFamilyGroupTwo}
-  style:--font-weight={fontWeight}
-  style:--book-content-hint-furigana-font-color={hintFuriganaFontColor}
-  style:--book-content-hint-furigana-shadow-color={hintFuriganaShadowColor}
   style:--book-content-child-width="{width}px"
   style:--book-content-child-height="{height}px"
   style:--book-content-child-column-width={!verticalMode && columnCount === 1 ? `${width}px` : ''}
@@ -608,25 +525,9 @@
   style:--book-content-image-max-width="{verticalMode
     ? width
     : (width + gap) / columnCount - gap}px"
-  style:--book-content-text-margin="{textMarginValue ?? 0}rem"
-  style:--book-content-text-intendation="{textIndentation ?? 0}rem"
-  style:font-feature-settings={fontFeatureSettings}
-  style:text-orientation={verticalTextOrientation}
   class:book-content--avoid-page-break={avoidPageBreak}
-  class:book-content--writing-vertical-rl={verticalMode}
-  class:book-content--writing-horizontal-rl={!verticalMode}
-  class:book-content--hide-furigana={hideFurigana}
-  class:book-content--hide-spoiler-image={hideSpoilerImage}
-  class:book-content--furigana-style-hide={furiganaStyle === FuriganaStyle.Hide}
-  class:book-content--furigana-style-partial={furiganaStyle === FuriganaStyle.Partial}
-  class:book-content--furigana-style-toggle={furiganaStyle === FuriganaStyle.Toggle}
-  class:book-content--furigana-style-full={furiganaStyle === FuriganaStyle.Full}
-  class:ttu-apply-font-weight={!!fontWeight}
-  class:ttu-apply-important={prioritizeReaderStyles}
-  class:ttu-apply-justification={enableTextJustification}
-  class:ttu-margin-manual={textMarginMode === 'manual'}
-  class:ttu-text-wrap-pretty={enableTextWrapPretty}
-  class="book-content m-auto"
+  class={contentClasses(style)}
+  style={contentStyle(style, colours)}
   use:swipe={{ timeframe: 500, minSwipeDistance: $swipeThreshold$, touchAction: 'pan-y' }}
   on:swipe={onSwipe}
 >
@@ -638,8 +539,8 @@
 {#if !allowDisplay}
   <div
     class="fixed inset-0 flex h-full w-full items-center justify-center text-7xl"
-    style:color={fontColor}
-    style:background-color={backgroundColor}
+    style:color={colours.fontColor}
+    style:background-color={colours.backgroundColor}
   >
     <Fa icon={faSpinner} spin />
   </div>
@@ -648,7 +549,7 @@
 {#if isBookmarkScreen}
   <div
     class="fixed h-3 w-3 text-base opacity-25 sm:text-xl"
-    style:color={fontColor}
+    style:color={colours.fontColor}
     style:top={bookmarkTopAdjustment}
     style:left={bookmarkLeftAdjustment}
     style:right={bookmarkRightAdjustment}
