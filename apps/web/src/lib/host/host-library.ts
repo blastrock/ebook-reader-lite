@@ -4,6 +4,7 @@
  * All rights reserved.
  */
 
+import { pageCache } from '$lib/components/book-reader/book-reader-paged/page-cache';
 import { database } from '$lib/data/store';
 import readBookTitle from '$lib/functions/file-loaders/read-book-title';
 import { importBooks as importFiles } from '$lib/functions/import-books';
@@ -112,6 +113,7 @@ async function deleteBook({ id }: Record<string, unknown>) {
   }
 
   await database.deleteBook(id);
+  await pageCache.deleteBook(id);
 }
 
 export function initHostLibrary() {
