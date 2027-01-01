@@ -4,6 +4,7 @@
  * All rights reserved.
  */
 
+import type { DomPoint } from '$lib/components/book-reader/book-reader-paged/section-text';
 import { getParagraphNodes } from '$lib/components/book-reader/get-paragraph-nodes';
 
 /** The text of an element without its furigana, and the text nodes it comes from. */
@@ -80,4 +81,57 @@ export function paragraphsOf(map: TextMap): TextSpan[] {
   });
 
   return paragraphs;
+}
+
+/** Offset in the text of the first character at `point` or after it. */
+export function offsetOfPoint(map: TextMap, { node, offset }: DomPoint) {
+  const index = map.nodes.indexOf(node as Text);
+  if (index !== -1) {
+    return map.starts[index] + offset;
+  }
+
+  const range = document.createRange();
+  range.setStart(node, offset);
+  const next = map.nodes.findIndex((text) => range.comparePoint(text, 0) >= 0);
+
+  return next === -1 ? map.text.length : map.starts[next];
+}
+
+/**
+ * The place of the first character of `map` whose rectangle passes `test`, as do all those after it,
+ * or the end of `root` if none does. What is not displayed has no place: the next displayed
+ * character stands for it.
+ */
+export function firstPlaced(
+  root: Element,
+  map: TextMap,
+  test: (rect: DOMRect) => boolean
+): DomPoint {
+  const passes = (offset: number, limit: number) => {
+    for (let i = offset; i < limit; i += 1) {
+      const rect = rangesOf(map, i, i + 1)[0]?.getClientRects()[0];
+      if (rect) {
+        return test(rect);
+      }
+    }
+    return true;
+  };
+
+  let low = 0;
+  let high = map.text.length;
+
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (passes(middle, high)) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+
+  const range = rangesOf(map, low, low + 1)[0];
+
+  return range
+    ? { node: range.startContainer, offset: range.startOffset }
+    : { node: root, offset: root.childNodes.length };
 }

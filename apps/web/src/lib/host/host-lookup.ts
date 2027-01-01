@@ -4,9 +4,18 @@
  * All rights reserved.
  */
 
+import type { DomPoint } from '$lib/components/book-reader/book-reader-paged/section-text';
 import { registerHostCommand, sendToHost } from '$lib/host/host-bridge';
+import { clearHighlight, setHighlight } from '$lib/host/host-highlights';
 import { positionAt } from '$lib/host/host-position';
-import { isInRubyAnnotation, mapText, rangesOf, type TextMap } from '$lib/host/host-text';
+import {
+  isInRubyAnnotation,
+  mapText,
+  PARAGRAPH,
+  rangesOf,
+  type TextMap
+} from '$lib/host/host-text';
+import { getHostView } from '$lib/host/host-view';
 
 /** Name of the looked-up word's highlight, coloured by `host-styles.ts`. */
 export const HIGHLIGHT_NAME = 'ttu-host-lookup';
@@ -20,6 +29,11 @@ function findParagraph(node: Node): Element | undefined {
   const paragraph = element?.closest('p');
   if (paragraph) {
     return paragraph;
+  }
+
+  // A detached element has no computed style.
+  if (element && !element.isConnected) {
+    return element.closest(PARAGRAPH) ?? undefined;
   }
 
   while (element && !element.classList.contains('book-content')) {
@@ -58,6 +72,26 @@ function caretFromPoint(x: number, y: number) {
   return { node, offset };
 }
 
+/**
+ * The paragraph of `displayed`, whole, and the place in it. What is displayed may be a part of it: a
+ * copy, with the same elements around each text.
+ */
+function findWholeParagraph(displayed: DomPoint) {
+  const paragraph = findParagraph(displayed.node);
+  const point = getHostView()?.toReference(displayed);
+
+  if (!paragraph || !point) {
+    return undefined;
+  }
+
+  let whole: Node | null = point.node;
+  for (let node: Node | null = displayed.node; node && node !== paragraph; node = node.parentNode) {
+    whole = whole?.parentNode ?? null;
+  }
+
+  return whole instanceof Element ? { paragraph: whole, point } : undefined;
+}
+
 function dismiss(x: number, y: number) {
   lastParagraph = undefined;
   lastParagraphElement = undefined;
@@ -81,16 +115,17 @@ function onClick(event: MouseEvent) {
   }
 
   const caret = caretFromPoint(event.clientX, event.clientY);
-  const paragraph = caret && findParagraph(caret.node);
+  const found = caret && findWholeParagraph(caret);
 
-  if (!caret || !paragraph) {
+  if (!caret || !found) {
     dismiss(x, y);
     return;
   }
 
+  const { paragraph, point } = found;
   const map = mapText(paragraph);
-  const nodeIndex = map.nodes.indexOf(caret.node);
-  const offset = nodeIndex === -1 ? -1 : map.starts[nodeIndex] + caret.offset;
+  const nodeIndex = map.nodes.indexOf(point.node as Text);
+  const offset = nodeIndex === -1 ? -1 : map.starts[nodeIndex] + point.offset;
 
   if (offset < 0 || offset >= map.text.length) {
     dismiss(x, y);
@@ -110,20 +145,18 @@ function onClick(event: MouseEvent) {
 
 /**
  * Highlights part of the last tapped paragraph. It is not selected: Android keeps the taps made
- * inside a selection for itself. A WebView older than 105 has no `CSS.highlights` and shows nothing.
+ * inside a selection for itself.
  */
 function highlight({ start, length }: Record<string, unknown>) {
   if (!lastParagraph || typeof start !== 'number' || typeof length !== 'number') {
     return;
   }
 
-  const ranges = rangesOf(lastParagraph, start, start + length);
-
-  CSS.highlights?.set(HIGHLIGHT_NAME, new Highlight(...ranges));
+  setHighlight(HIGHLIGHT_NAME, rangesOf(lastParagraph, start, start + length));
 }
 
 function clearSelection() {
-  CSS.highlights?.delete(HIGHLIGHT_NAME);
+  clearHighlight(HIGHLIGHT_NAME);
 
   const selection = window.getSelection();
 

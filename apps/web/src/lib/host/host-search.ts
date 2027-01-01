@@ -5,9 +5,11 @@
  */
 
 import { getCharacterCount } from '$lib/functions/get-character-count';
+import { nextFrame } from '$lib/functions/next-frame';
 import { registerHostCommand } from '$lib/host/host-bridge';
 import { getPeekPosition } from '$lib/host/host-position';
-import { mapText, paragraphsOf, rangesOf, type TextMap, type TextSpan } from '$lib/host/host-text';
+import { clearHighlight, setHighlight } from '$lib/host/host-highlights';
+import { mapText, offsetOfPoint, paragraphsOf, rangesOf, type TextSpan } from '$lib/host/host-text';
 import { getHostView, type HostView } from '$lib/host/host-view';
 
 /** Where a match is: UTF-16 offsets in its section's text without furigana. */
@@ -43,12 +45,7 @@ interface HostReader {
 
 /** A page of the book, as the user left it. */
 interface PageLeft {
-  section: number;
-  scrollPosition: number;
-  width: number;
-  height: number;
-  /** Offset of the first visible character in the section, to find the page after a resize. */
-  firstVisible: number;
+  mark: unknown;
   /** The first character after the page: what the later matches come after. */
   end: ScreenEnd;
 }
@@ -118,46 +115,11 @@ function readSection(section: Element) {
   return read;
 }
 
-/**
- * Offset of the first character of `map` whose place passes `test`, as do all those after it, or the
- * length of `map` if none does. What is not displayed has no place: the next displayed character
- * stands for it.
- */
-function firstPlaced(map: TextMap, test: (rect: DOMRect) => boolean) {
-  const passes = (offset: number, limit: number) => {
-    for (let i = offset; i < limit; i += 1) {
-      const rect = rangesOf(map, i, i + 1)[0]?.getClientRects()[0];
-      if (rect) {
-        return test(rect);
-      }
-    }
-    return true;
-  };
-
-  let low = 0;
-  let high = map.text.length;
-
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (passes(middle, high)) {
-      high = middle;
-    } else {
-      low = middle + 1;
-    }
-  }
-
-  return low;
-}
-
 /** The first character after the screen. */
 function screenEnd(view: HostView): ScreenEnd {
-  const section = view.currentSection();
-  const live = view.liveSection(section);
+  const { section, end } = view.visible();
 
-  return {
-    section,
-    start: live ? firstPlaced(mapText(live), (rect) => view.isBeyondScreen(rect)) : 0
-  };
+  return { section, start: offsetOfPoint(mapText(view.sections()[section]), end) };
 }
 
 async function find({ text, limit }: Record<string, unknown>) {
@@ -225,31 +187,14 @@ async function find({ text, limit }: Record<string, unknown>) {
   return { matches, truncated };
 }
 
-function currentPage(view: HostView): PageLeft {
-  const section = view.currentSection();
-  const live = view.liveSection(section);
-
-  return {
-    section,
-    scrollPosition: view.scrollPosition(),
-    width: window.innerWidth,
-    height: window.innerHeight,
-    firstVisible: live ? firstPlaced(mapText(live), (rect) => !view.isBeforeScreen(rect)) : 0,
-    end: screenEnd(view)
-  };
-}
-
 /** Shows the characters of a section from `start` to `end`, and returns their ranges. */
-async function showText(section: number, start: number, end: number) {
-  await getHostView()?.showSection(section);
+async function showText(view: HostView, section: number, start: number, end: number) {
+  const element = view.sections()[section];
+  const ranges = element ? rangesOf(mapText(element), start, end) : [];
 
-  const view = getHostView();
-  const live = view?.liveSection(section);
-  const ranges = live ? rangesOf(mapText(live), start, end) : [];
-  const rect = ranges[0]?.getClientRects()[0];
-
-  if (rect) {
-    view?.showRect(rect);
+  if (ranges.length) {
+    const { startContainer, startOffset } = ranges[0];
+    await view.show(section, { node: startContainer, offset: startOffset });
   }
 
   return ranges;
@@ -269,7 +214,7 @@ async function showMatch({ locator }: Record<string, unknown>) {
   }
 
   if (!pageLeft) {
-    const page = currentPage(view);
+    const page = { mark: view.mark(), end: screenEnd(view) };
     // The page left is still shown: this is the last time it can be saved.
     const saved = saveDue ? reader?.save() : undefined;
 
@@ -278,35 +223,17 @@ async function showMatch({ locator }: Record<string, unknown>) {
   }
 
   const { section, start, length } = locator;
-  const ranges = await showText(section, start, start + length);
-
-  CSS.highlights?.set(SEARCH_HIGHLIGHT_NAME, new Highlight(...ranges));
-}
-
-function nextFrame() {
-  return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
+  setHighlight(SEARCH_HIGHLIGHT_NAME, await showText(view, section, start, start + length));
 }
 
 async function endSearch() {
-  CSS.highlights?.delete(SEARCH_HIGHLIGHT_NAME);
+  clearHighlight(SEARCH_HIGHLIGHT_NAME);
 
   if (!pageLeft) {
     return;
   }
 
-  const { section, scrollPosition, width, height, firstVisible } = pageLeft;
-
-  if (width === window.innerWidth && height === window.innerHeight) {
-    await getHostView()?.showSection(section);
-    getHostView()?.scrollTo(scrollPosition);
-    // A page turn still being animated moves the page a little further: once more, now it is over.
-    await nextFrame();
-    getHostView()?.scrollTo(scrollPosition);
-  } else {
-    await showText(section, firstVisible, firstVisible + 1);
-  }
+  await getHostView()?.returnTo(pageLeft.mark);
 
   // The return's own scroll event comes with the next frame, and must not make a save due.
   await nextFrame();

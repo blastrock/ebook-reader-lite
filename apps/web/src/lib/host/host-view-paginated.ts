@@ -6,7 +6,31 @@
 
 import { take, type BehaviorSubject, type Observable } from 'rxjs';
 import type { PageManagerPaginated } from '$lib/components/book-reader/book-reader-paginated/page-manager-paginated';
-import type { HostView } from '$lib/host/host-view';
+import type { DomPoint } from '$lib/components/book-reader/book-reader-paged/section-text';
+import { getHostView, type HostView, type VisibleSpan } from '$lib/host/host-view';
+import { firstPlaced, mapText } from '$lib/host/host-text';
+import { nextFrame } from '$lib/functions/next-frame';
+
+/** The node at the same place in another copy of a section. */
+function counterpart(node: Node, from: Node, to: Node) {
+  const path: number[] = [];
+  for (let at = node; at !== from; at = at.parentNode!) {
+    if (!at.parentNode) {
+      return undefined;
+    }
+    path.unshift(Array.prototype.indexOf.call(at.parentNode.childNodes, at));
+  }
+
+  return path.reduce<Node | undefined>((at, index) => at?.childNodes[index], to);
+}
+
+interface PageMark {
+  section: number;
+  scrollPosition: number;
+  width: number;
+  height: number;
+  start: DomPoint;
+}
 
 /** One section is laid out at a time, in pages: downwards for vertical text, else to the right. */
 export class HostViewPaginated implements HostView {
@@ -29,20 +53,100 @@ export class HostViewPaginated implements HostView {
     return this.allSections;
   }
 
-  currentSection() {
+  private currentSection() {
     return this.sectionIndex$.getValue();
   }
 
-  liveSection(index: number) {
-    return index === this.currentSection() ? this.contentEl : undefined;
+  visible(): VisibleSpan {
+    const section = this.currentSection();
+    if (section >= this.allSections.length) {
+      // ttu goes past the last section for a position at the end of the book.
+      const last = this.allSections[this.allSections.length - 1];
+      const end = { node: last, offset: last.childNodes.length };
+      return { section: this.allSections.length - 1, start: end, end };
+    }
+
+    const map = mapText(this.contentEl);
+    const place = (test: (rect: DOMRect) => boolean) =>
+      this.toReference(firstPlaced(this.contentEl, map, test))!;
+
+    return {
+      section,
+      start: place((rect) => !this.isBeforeScreen(rect)),
+      end: place((rect) => this.isBeyondScreen(rect))
+    };
   }
 
-  isBeforeScreen(rect: DOMRect) {
+  toReference({ node, offset }: DomPoint) {
+    const section = this.allSections[this.currentSection()];
+    if (node === this.contentEl) {
+      return { node: section, offset: section.childNodes.length };
+    }
+
+    const reference = counterpart(node, this.contentEl, section);
+    return reference && { node: reference, offset };
+  }
+
+  toDisplayed(ranges: Range[]) {
+    return ranges.flatMap((range) => {
+      const node = counterpart(
+        range.startContainer,
+        this.allSections[this.currentSection()],
+        this.contentEl
+      );
+      if (!node) {
+        return [];
+      }
+      const displayed = document.createRange();
+      displayed.setStart(node, range.startOffset);
+      displayed.setEnd(node, range.endOffset);
+      return [displayed];
+    });
+  }
+
+  async show(section: number, { node, offset }: DomPoint) {
+    await this.showSection(section);
+
+    const view = getHostView() as HostViewPaginated;
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    const rect = view.toDisplayed([range])[0]?.getClientRects()[0];
+
+    if (rect) {
+      view.showRect(rect);
+    }
+  }
+
+  mark(): PageMark {
+    const { section, start } = this.visible();
+    return {
+      section,
+      scrollPosition: this.scrollPosition(),
+      width: window.innerWidth,
+      height: window.innerHeight,
+      start
+    };
+  }
+
+  async returnTo({ section, scrollPosition, width, height, start }: PageMark) {
+    if (width !== window.innerWidth || height !== window.innerHeight) {
+      await this.show(section, start);
+      return;
+    }
+
+    await this.showSection(section);
+    (getHostView() as HostViewPaginated).scrollTo(scrollPosition);
+    await nextFrame();
+    (getHostView() as HostViewPaginated).scrollTo(scrollPosition);
+  }
+
+  private isBeforeScreen(rect: DOMRect) {
     const screen = this.scrollEl.getBoundingClientRect();
     return this.verticalMode ? rect.bottom <= screen.top : rect.right <= screen.left;
   }
 
-  isBeyondScreen(rect: DOMRect) {
+  private isBeyondScreen(rect: DOMRect) {
     const screen = this.scrollEl.getBoundingClientRect();
     return this.verticalMode ? rect.top >= screen.bottom : rect.left >= screen.right;
   }
@@ -56,7 +160,7 @@ export class HostViewPaginated implements HostView {
   }
 
   /** Never while another section loads: ttu would take the one loaded first for the one asked for. */
-  async showSection(index: number) {
+  private async showSection(index: number) {
     await this.ready();
 
     while (index !== this.currentSection()) {
@@ -81,7 +185,7 @@ export class HostViewPaginated implements HostView {
     this.scrollTo(Math.max(0, page) * this.pageStride);
   }
 
-  scrollPosition() {
+  private scrollPosition() {
     return this.virtualScrollPos$.getValue();
   }
 

@@ -4,35 +4,42 @@
  * All rights reserved.
  */
 
-/** What searching needs from the open book, whichever way it is laid out. */
+import type { DomPoint } from '$lib/components/book-reader/book-reader-paged/section-text';
+
+/** What the screen shows: from `start` to `end`, excluded, in one section. */
+export interface VisibleSpan {
+  section: number;
+  start: DomPoint;
+  end: DomPoint;
+}
+
+/**
+ * What the host needs from the open book, whichever way it is laid out. Places are points of
+ * `sections()`, the whole text: what is displayed may be a copy of a part of it.
+ */
 export interface HostView {
-  /** Every top-level section of the book. In paginated mode they are detached copies. */
+  /** Every top-level section of the book, whole. They may be detached. */
   sections(): ArrayLike<Element>;
 
-  /** Index of the last section on screen. */
-  currentSection(): number;
-
-  /** The section as shown, if it is laid out. */
-  liveSection(index: number): Element | undefined;
-
-  /** Whether `rect` comes before what the screen shows. */
-  isBeforeScreen(rect: DOMRect): boolean;
-
-  /** Whether `rect` comes after what the screen shows. */
-  isBeyondScreen(rect: DOMRect): boolean;
-
-  /** Resolves once the current section is laid out: a page turn may be loading it. */
+  /** Resolves once the page asked for is shown: a page turn may be loading it. */
   ready(): Promise<void>;
 
-  /** Lays the section out. The view may be another one afterwards: see `getHostView`. */
-  showSection(index: number): Promise<void>;
+  visible(): VisibleSpan;
 
-  /** Brings `rect`, in a section laid out, on screen. */
-  showRect(rect: DOMRect): void;
+  /** Brings a place on screen. The view may be another one afterwards: see `getHostView`. */
+  show(section: number, point: DomPoint): Promise<void>;
 
-  scrollPosition(): number;
+  /** The place a displayed point stands for. */
+  toReference(point: DomPoint): DomPoint | undefined;
 
-  scrollTo(position: number): void;
+  /** The displayed part of ranges of `sections()`. */
+  toDisplayed(ranges: Range[]): Range[];
+
+  /** Where the reader is, for `returnTo`. */
+  mark(): unknown;
+
+  /** Goes back exactly to a mark, or to the same text if the size has changed since. */
+  returnTo(mark: unknown): Promise<void>;
 }
 
 let currentView: HostView | undefined;

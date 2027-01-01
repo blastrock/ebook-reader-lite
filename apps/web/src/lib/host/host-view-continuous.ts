@@ -4,7 +4,18 @@
  * All rights reserved.
  */
 
-import type { HostView } from '$lib/host/host-view';
+import type { DomPoint } from '$lib/components/book-reader/book-reader-paged/section-text';
+import { nextFrame } from '$lib/functions/next-frame';
+import { firstPlaced, mapText } from '$lib/host/host-text';
+import type { HostView, VisibleSpan } from '$lib/host/host-view';
+
+interface ScrollMark {
+  scrollPosition: number;
+  width: number;
+  height: number;
+  section: number;
+  start: DomPoint;
+}
 
 /** The whole book is laid out: leftwards for vertical text, else downwards. */
 export class HostViewContinuous implements HostView {
@@ -19,7 +30,73 @@ export class HostViewContinuous implements HostView {
     return this.contentEl.children;
   }
 
-  currentSection() {
+  async ready() {
+    // The whole book is laid out.
+  }
+
+  /** In the last section on screen. */
+  visible(): VisibleSpan {
+    const section = this.currentSection();
+    const element = this.contentEl.children[section];
+    const map = mapText(element);
+
+    return {
+      section,
+      start: firstPlaced(element, map, (rect) => !this.isBeforeScreen(rect)),
+      end: firstPlaced(element, map, (rect) => this.isBeyondScreen(rect))
+    };
+  }
+
+  /** In the middle of the screen. */
+  async show(_section: number, { node, offset }: DomPoint) {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, Math.min(offset + 1, node.nodeValue?.length ?? node.childNodes.length));
+    const rect = range.getClientRects()[0];
+
+    if (rect) {
+      this.scrollTo(
+        this.scrollPosition() +
+          (this.verticalMode
+            ? rect.left + (rect.width - this.window.innerWidth) / 2
+            : rect.top + (rect.height - this.window.innerHeight) / 2)
+      );
+    }
+  }
+
+  toReference(point: DomPoint) {
+    return point;
+  }
+
+  toDisplayed(ranges: Range[]) {
+    return ranges;
+  }
+
+  mark(): ScrollMark {
+    const { section, start } = this.visible();
+
+    return {
+      scrollPosition: this.scrollPosition(),
+      width: this.window.innerWidth,
+      height: this.window.innerHeight,
+      section,
+      start
+    };
+  }
+
+  async returnTo({ scrollPosition, width, height, section, start }: ScrollMark) {
+    if (width !== this.window.innerWidth || height !== this.window.innerHeight) {
+      await this.show(section, start);
+      return;
+    }
+
+    this.scrollTo(scrollPosition);
+    // A page turn still being animated moves the page a little further: once more, now it is over.
+    await nextFrame();
+    this.scrollTo(scrollPosition);
+  }
+
+  private currentSection() {
     const { children } = this.contentEl;
 
     for (let index = children.length - 1; index > 0; index -= 1) {
@@ -31,45 +108,23 @@ export class HostViewContinuous implements HostView {
     return 0;
   }
 
-  liveSection(index: number) {
-    return this.contentEl.children[index];
-  }
-
-  isBeforeScreen(rect: DOMRect) {
+  private isBeforeScreen(rect: DOMRect) {
     return this.verticalMode
       ? rect.left >= this.window.innerWidth - this.firstDimensionMargin
       : rect.bottom <= this.firstDimensionMargin;
   }
 
-  isBeyondScreen(rect: DOMRect) {
+  private isBeyondScreen(rect: DOMRect) {
     return this.verticalMode
       ? rect.right <= this.firstDimensionMargin
       : rect.top >= this.window.innerHeight - this.firstDimensionMargin;
   }
 
-  async ready() {
-    // The whole book is laid out.
-  }
-
-  async showSection() {
-    // As is every section.
-  }
-
-  /** In the middle of the screen. */
-  showRect(rect: DOMRect) {
-    this.scrollTo(
-      this.scrollPosition() +
-        (this.verticalMode
-          ? rect.left + (rect.width - this.window.innerWidth) / 2
-          : rect.top + (rect.height - this.window.innerHeight) / 2)
-    );
-  }
-
-  scrollPosition() {
+  private scrollPosition() {
     return this.verticalMode ? this.window.scrollX : this.window.scrollY;
   }
 
-  scrollTo(position: number) {
+  private scrollTo(position: number) {
     this.window.scrollTo({ [this.verticalMode ? 'left' : 'top']: position, behavior: 'instant' });
   }
 }
