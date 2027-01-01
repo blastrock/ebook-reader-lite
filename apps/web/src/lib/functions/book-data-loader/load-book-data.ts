@@ -12,6 +12,7 @@ import {
 import { SectionText } from '$lib/components/book-reader/book-reader-paged/section-text';
 import type { BlurMode } from '$lib/data/blur-mode';
 import type { BooksDbBookData } from '$lib/data/database/books-db/versions/books-db';
+import { continuedRules } from './continued-rules';
 import formatBookDataHtml from './format-book-data-html';
 import formatStyleSheet from './format-style-sheet';
 
@@ -30,17 +31,18 @@ export default function loadBookData(
   ]).pipe(
     map(([content, kept]) => {
       if (kept) {
-        return { content, ...kept };
+        return { bookData, content, ...kept };
       }
 
       performance.mark('ttu-prepare');
+      const styleSheet = formatStyleSheet(bookData, parentSelector);
       const prepared: PreparedBook = {
-        styleSheet: formatStyleSheet(bookData, parentSelector),
+        styleSheet: `${styleSheet}\n${continuedRules(styleSheet, parentSelector)}`,
         counts: Array.from(content.children, (section) => new SectionText(section).count)
       };
       void pageCache.saveBook(id, lastBookModified, prepared);
 
-      return { content, ...prepared };
+      return { bookData, content, ...prepared };
     })
   );
 }

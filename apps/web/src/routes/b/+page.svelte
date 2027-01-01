@@ -123,7 +123,8 @@
   import Fa from 'svelte-fa';
   import { pulseElement } from '$lib/functions/range-util';
 
-  let showSpinner = true;
+  /** Whether a book is asked for that is not read yet. */
+  let isReading = true;
   let showHeader = false;
   let isBookmarkScreen = false;
   let showFooter = true;
@@ -156,6 +157,9 @@
   /** Undefined when there is no such book, null when it cannot be read. */
   const rawBookData$ = bookId$.pipe(
     switchMap(async (id): Promise<BooksDbBookData | null | undefined> => {
+      // The book open until now is no longer shown, nor its place saved.
+      isReading = true;
+
       try {
         const bookData = await database.getData(id);
 
@@ -172,7 +176,7 @@
 
         return null;
       } finally {
-        showSpinner = false;
+        isReading = false;
       }
     }),
     share()
@@ -316,6 +320,12 @@
   $: if ($tocIsOpen$) {
     autoScroller?.off();
   }
+
+  /** The book shown, or undefined while another one is being read. */
+  $: openBookData =
+    !isReading && $rawBookData$ && $bookData$?.bookData === $rawBookData$
+      ? $rawBookData$
+      : undefined;
 
   $: isPaginated = $viewMode$ === ViewMode.Paginated;
 
@@ -524,7 +534,8 @@
   async function bookmarkPage() {
     if (isSavingSuspended()) return;
 
-    const bookId = getBookIdSync();
+    // Not the book of the address: another one may have been asked for since.
+    const bookId = openBookData?.id;
     if (!bookId || !bookmarkManager) return;
 
     clearSaveDue();
@@ -681,12 +692,12 @@
   </div>
 {/if}
 
-{#if $bookData$ && $rawBookData$}
+{#if $bookData$ && openBookData}
   <StyleSheetRenderer styleSheet={$bookData$.styleSheet} />
   <!-- Another view at each opening: the same book may be opened at another place. -->
   {#key $bookData$}
     <BookReader
-      bookId={$rawBookData$.id}
+      bookId={openBookData.id}
       content={$bookData$.content}
       counts={$bookData$.counts}
       width={$containerViewportWidth$ ?? 0}
@@ -750,7 +761,7 @@
   />
 {/if}
 
-{#if showSpinner}
+{#if isReading || ($rawBookData$ && !openBookData)}
   <div class="fixed inset-0 flex h-full w-full items-center justify-center text-7xl">
     <Fa icon={faSpinner} spin />
   </div>

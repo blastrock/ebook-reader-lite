@@ -140,3 +140,24 @@ test('a chapter in one block', async ({ page }) => {
     expect(steps.length).toBeGreaterThan(3);
   }
 });
+
+test('a piece measured while the table is corrected is dropped', async ({ page }) => {
+  await prepare(page, VERTICAL);
+
+  const starts = await page.evaluate(async () => {
+    const section = document.createElement('div');
+    section.innerHTML = `<p>${'いろは'.repeat(3000)}</p>`;
+    const text = new sectionText.SectionText(section);
+    const table = new pageTable.PageTable(text.length);
+    table.append([100, 200, 300], text, false);
+
+    await pageTable.extendTable(table, text, async () => {
+      // The pages displayed meanwhile were others.
+      table.correct(2, [150], text);
+      return [0, 100, 200, 300];
+    });
+    return [...table.starts];
+  });
+
+  expect(starts).toEqual([0, 100, 150]);
+});

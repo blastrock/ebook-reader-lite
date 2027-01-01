@@ -153,6 +153,105 @@ for (const viewMode of VIEW_MODES) {
   });
 }
 
+for (const viewMode of VIEW_MODES) {
+  test(`turning a page while another book opens changes neither bookmark (${viewMode})`, async ({
+    page
+  }) => {
+    await installRecordingHost(page);
+    await setViewMode(page, viewMode);
+    await page.addInitScript(() => localStorage.setItem('autoBookmarkTime', '1'));
+    const id = await ensureFixtureBook(page);
+    const otherId = await ensureBook(page, LONG_BOOK, LONG_TITLE);
+    // Its bookmark, and that of the page after it.
+    const places: { bookmark: unknown; text: string }[] = [];
+    const count = async () =>
+      ((await readBookmark(page, otherId)) as { exploredCharCount: number } | null)
+        ?.exploredCharCount;
+    await openBook(page, otherId);
+    await turnPages(page, 12);
+    for (let i = 0; i < 2; i += 1) {
+      await page.waitForTimeout(600);
+      const before = await count();
+      await page.keyboard.press('b');
+      await expect.poll(count).not.toBe(before);
+      places.push({ bookmark: await count(), text: await pageText(page) });
+      await turnPages(page, 1);
+    }
+    const putBack = (exploredCharCount: unknown) =>
+      page.evaluate(
+        async ([dataId, exploredCharCount]) => {
+          const db = await new Promise<IDBDatabase>((resolve) => {
+            const request = indexedDB.open('books');
+            request.onsuccess = () => resolve(request.result);
+          });
+          const store = db.transaction('bookmark', 'readwrite').objectStore('bookmark');
+          await new Promise((resolve) => {
+            store.put({
+              dataId,
+              exploredCharCount,
+              progress: 0,
+              lastBookmarkModified: 1
+            }).onsuccess = resolve;
+          });
+          db.close();
+        },
+        [otherId, exploredCharCount] as const
+      );
+
+    for (const delay of [0, 30, 100]) {
+      await openHost(page);
+      await putBack(places[0].bookmark);
+      await page.evaluate((id) => window.ttuHost!.prepareReader({ id }), id);
+      await page.evaluate(
+        async ([otherId, delay]) => {
+          const opening = window.ttuHost!.openBook({ id: otherId });
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          void window.ttuHost!.nextPage({});
+          await opening;
+        },
+        [otherId, delay] as const
+      );
+      await page.waitForTimeout(1500);
+
+      expect(await readBookmark(page, id)).toBeNull();
+      // The turn went to the book asked for, or nowhere.
+      if (viewMode === 'paginated') {
+        expect(places).toContainEqual({ bookmark: await count(), text: await pageText(page) });
+      } else {
+        // Not to the start of the book left, much before.
+        expect(await count()).toBeGreaterThanOrEqual(places[0].bookmark as number);
+      }
+    }
+  });
+}
+
+test('the book left is not shown while another one opens', async ({ page }) => {
+  await installRecordingHost(page);
+  const id = await ensureFixtureBook(page);
+  const otherId = await ensureBook(page, LONG_BOOK, LONG_TITLE);
+  await openHost(page);
+  await page.evaluate((id) => window.ttuHost!.prepareReader({ id }), id);
+
+  const seen = await page.evaluate(async (otherId) => {
+    const seen = new Set<string>();
+    const opening = window.ttuHost!.openBook({ id: otherId });
+    let isOpen = false;
+    void (opening as Promise<void>).then(() => (isOpen = true));
+    while (!isOpen) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (window.location.search === `?id=${otherId}`) {
+        const isHidden = !!document.querySelector('.text-7xl');
+        const isLeft = /第1章/.test(document.querySelector('.book-content')?.textContent ?? '');
+        seen.add(isHidden ? 'spinner' : isLeft ? 'book left' : 'other');
+      }
+    }
+    return [...seen];
+  }, otherId);
+
+  expect(seen).toContain('spinner');
+  expect(seen).not.toContain('book left');
+});
+
 test('without a book to prepare, the reader opens any', async ({ page }) => {
   await installRecordingHost(page);
   const id = await ensureFixtureBook(page);

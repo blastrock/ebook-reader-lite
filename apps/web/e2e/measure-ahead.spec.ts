@@ -5,8 +5,11 @@
  */
 
 import { expect, test, type Page } from '@playwright/test';
+import { exposeModule } from './bundle';
 import { LONG_BOOK, LONG_TITLE } from './fixture-book';
 import { ensureBook, installRecordingHost, openBook, pageText, setViewMode } from './helpers';
+
+declare const measureAhead: typeof import('../src/lib/components/book-reader/book-reader-paged/measure-ahead');
 
 interface Kept {
   layout: string;
@@ -202,4 +205,69 @@ test('without a cache, the book opens', async ({ page }) => {
   await openBook(page, id, 3000);
 
   await expect.poll(() => pageText(page)).not.toBe('');
+});
+
+test('leaving while pages are measured keeps no table cut short as complete', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { decode } = HTMLImageElement.prototype;
+    HTMLImageElement.prototype.decode = async function () {
+      const state = window as unknown as { __decoding: number };
+      state.__decoding = (state.__decoding ?? 0) + 1;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return decode.call(this);
+    };
+  });
+  await prepare(page);
+
+  // In the middle of the first pieces with images.
+  for (const images of [1, 2, 3]) {
+    await page.goto(`/b.html?id=${id}&peek=9000`);
+    await page.waitForFunction(
+      (images) => (window as unknown as { __decoding?: number }).__decoding! >= images,
+      images,
+      { polling: 10 }
+    );
+    await page.evaluate(() => {
+      const link = document.createElement('a');
+      link.href = '/settings';
+      document.body.append(link);
+      link.click();
+    });
+    await page.waitForURL('**/settings');
+    await page.waitForTimeout(2500);
+  }
+
+  const cutShort = (await keptTables(page)).filter(
+    ({ section, complete, pages }) => section === 1 && complete && pages < 30
+  );
+  expect(cutShort).toEqual([]);
+});
+
+test('an error while measuring does not stop it for good', async ({ page }) => {
+  await exposeModule(
+    page,
+    'components/book-reader/book-reader-paged/measure-ahead.ts',
+    'measureAhead'
+  );
+
+  const measured = await page.evaluate(async () => {
+    const measured: number[] = [];
+    let isBroken = true;
+    const ahead = new measureAhead.MeasureAhead(3, async (section) => {
+      if (isBroken) {
+        isBroken = false;
+        throw new Error('broken');
+      }
+      measured.push(section);
+      return true;
+    });
+    ahead.setSection(1);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    ahead.setSection(1);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    ahead.destroy();
+    return measured;
+  });
+
+  expect(measured).toEqual([1, 2, 0]);
 });

@@ -163,11 +163,13 @@
   onDestroy(() => {
     document.body.classList.remove(overflowClass);
     setHostView(undefined);
-    reader?.destroy();
-    openedContent = undefined;
 
+    // Before the reader: its end would have the page just turned to saved.
     destroy$.next();
     destroy$.complete();
+
+    reader?.destroy();
+    openedContent = undefined;
   });
 
   function pageLayout() {
@@ -184,6 +186,10 @@
     }
 
     const isSameBook = newContent === openedContent;
+    if (isSameBook) {
+      // At once: the elements take the new layout before anything else runs.
+      reader?.invalidateLayout();
+    }
     openedContent = newContent;
     openedLayout = newLayout;
 
@@ -236,7 +242,9 @@
         .pipe(
           filter(({ isUser }) => isUser),
           tap(markSaveDue),
-          debounceTime(autoBookmarkTime * 1000)
+          debounceTime(autoBookmarkTime * 1000),
+          // Last: what is still to be saved when the book closes is not its place any more.
+          takeUntil(destroy$)
         )
         .subscribe(() => {
           if (isSaveDue()) {

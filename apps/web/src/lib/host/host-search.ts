@@ -4,6 +4,7 @@
  * All rights reserved.
  */
 
+import { breathe } from '$lib/functions/breathe';
 import { getCharacterCount } from '$lib/functions/get-character-count';
 import { nextFrame } from '$lib/functions/next-frame';
 import { registerHostCommand } from '$lib/host/host-bridge';
@@ -82,18 +83,6 @@ let lastMove: Promise<unknown> = Promise.resolve();
 
 function count(text: string) {
   return getCharacterCount(document.createTextNode(text));
-}
-
-/** Lets the page respond. Not a timer: a hidden WebView slows chained timers down to one a second. */
-function breathe() {
-  return new Promise<void>((resolve) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = () => {
-      channel.port1.close();
-      resolve();
-    };
-    channel.port2.postMessage(undefined);
-  });
 }
 
 function readSection(section: Element) {

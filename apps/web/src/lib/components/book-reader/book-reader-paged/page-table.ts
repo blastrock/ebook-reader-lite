@@ -126,6 +126,11 @@ export async function extendTable(table: PageTable, text: SectionText, measure: 
     const to = paragraphEnd ?? target;
     const starts = (await measure(cutWindow(text, from, to))).map((start) => from + start);
 
+    if (table.starts[table.starts.length - 1] !== from) {
+      // The table was corrected meanwhile: this is not what follows it any more.
+      return;
+    }
+
     if (to >= text.length) {
       table.append(starts.slice(1), text, true);
       return;

@@ -20,6 +20,7 @@ import {
 import type { BookmarkManager, PageManager } from '$lib/components/book-reader/types';
 import type { BooksDbBookmarkData } from '$lib/data/database/books-db/versions/books-db';
 import { logger } from '$lib/data/logger';
+import { breathe } from '$lib/functions/breathe';
 
 /** Pages displayed before and after the one shown. */
 const PAGES_BEFORE = 2;
@@ -75,11 +76,30 @@ export interface PagedReaderOptions {
   isHeld: () => boolean;
 }
 
+/** How long an image may keep a page waiting, in ms. */
+const IMAGE_TIMEOUT = 5000;
+
 /** Waits for the images of `content` to have a size. A broken one has one too. */
 async function loadImages(content: ParentNode) {
-  await Promise.all(
-    Array.from(content.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))
+  const images = Array.from(content.querySelectorAll('img'), (image) =>
+    image.decode().catch(() => undefined)
   );
+
+  if (images.length) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, IMAGE_TIMEOUT);
+    });
+    await Promise.race([Promise.all(images), timeout]);
+    clearTimeout(timer);
+  }
+}
+
+/** Ends what was being done for a layout that is no longer, or for a book that is closed. */
+class Interrupted extends Error {
+  constructor() {
+    super('interrupted');
+  }
 }
 
 /**
@@ -127,6 +147,18 @@ export class PagedReader implements PageManager, BookmarkManager {
   private idleRequest: number | undefined;
 
   private isDestroyed = false;
+
+  /** Changes with the layout: what was started before is for nothing. */
+  private epoch = 0;
+
+  /** Whether the elements are being laid out in another way than `layout`. */
+  private isLayoutStale = false;
+
+  /**
+   * Sections whose breaks depend on where a window starts, which some styles cause. Their windows
+   * start with the page shown.
+   */
+  private unstable = new Set<number>();
 
   constructor(options: PagedReaderOptions) {
     this.options = options;
@@ -239,11 +271,26 @@ export class PagedReader implements PageManager, BookmarkManager {
     });
   }
 
+  /** To call as soon as the elements take another layout. Nothing moves until `setLayout`. */
+  invalidateLayout() {
+    this.epoch += 1;
+    this.isLayoutStale = true;
+  }
+
   /** Lays the book out anew. The text on screen stays on screen. */
   setLayout(layout: PagedLayout) {
+    this.invalidateLayout();
+    const { epoch } = this;
+
     return this.move(async () => {
+      if (epoch !== this.epoch) {
+        return;
+      }
+
       const { section, offset } = this.anchor;
+      this.isLayoutStale = false;
       this.layout = layout;
+      this.unstable = new Set();
       this.tables = new Map();
       this.loading = new Map();
       this.unsavedPieces = new Map();
@@ -255,6 +302,7 @@ export class PagedReader implements PageManager, BookmarkManager {
 
   destroy() {
     this.isDestroyed = true;
+    this.epoch += 1;
     this.ahead.destroy();
     if (this.idleRequest !== undefined) {
       cancelIdleCallback(this.idleRequest);
@@ -356,7 +404,9 @@ export class PagedReader implements PageManager, BookmarkManager {
     const move = this.lastMove
       .then(() => (this.isDestroyed ? undefined : action()))
       .catch((error: any) => {
-        logger.error(`Cannot show the page: ${error.message}`);
+        if (!(error instanceof Interrupted)) {
+          logger.error(`Cannot show the page: ${error.message}`);
+        }
       })
       .finally(() => {
         clearTimeout(slow);
@@ -418,8 +468,10 @@ export class PagedReader implements PageManager, BookmarkManager {
   private async measureUntil(section: number, isEnough: (table: PageTable) => boolean) {
     const table = await this.loadTable(section);
 
-    while (!table.complete && !isEnough(table) && !this.isDestroyed) {
+    while (!table.complete && !isEnough(table)) {
       await this.extend(section);
+      // Turning back into a long chapter measures all of it: the spinner and the keys need a turn.
+      await breathe();
     }
 
     return table;
@@ -437,31 +489,37 @@ export class PagedReader implements PageManager, BookmarkManager {
     return this.measureUntil(section, (table) => page + PAGES_AFTER + 2 < table.starts.length);
   }
 
+  /** Throws if the layout is no longer that of `epoch`. */
+  private checkEpoch(epoch: number) {
+    if (epoch !== this.epoch || this.isLayoutStale) {
+      throw new Interrupted();
+    }
+  }
+
   /** Measures the next pages of a section. One piece at a time: there is one place to do it. */
   private extend(section: number) {
     const { measure, sections } = this.options;
-    const { layout } = this;
-    const table = this.tableOf(section);
+    const { epoch, layout } = this;
 
     const extending = this.lastMeasure.then(async () => {
-      if (table.complete || this.isDestroyed || layout !== this.layout) {
+      this.checkEpoch(epoch);
+      const table = this.tables.get(section);
+      if (!table || table.complete) {
         return;
       }
 
       performance.mark('ttu-measure');
-
       measure.id = sections[section].id;
       await extendTable(table, this.textOf(section), async (fragment) => {
         await loadImages(fragment);
+        // Before anything is measured: the elements may be gone, or laid out in another way.
+        this.checkEpoch(epoch);
         measure.replaceChildren(fragment);
         return findPageStarts(measure, new SectionText(measure), layout.geometry);
       });
       measure.replaceChildren();
       measure.removeAttribute('id');
-
-      if (layout === this.layout) {
-        this.saveTable(section);
-      }
+      this.saveTable(section);
     });
     this.lastMeasure = extending.catch(() => undefined);
 
@@ -499,57 +557,108 @@ export class PagedReader implements PageManager, BookmarkManager {
   }
 
   /**
-   * Displays the pages around `page`. Their breaks are those of the table, or the table is wrong: the
-   * layout has changed without its knowing. It is then corrected, and the page is the one that holds
-   * `offset`, by default the start of the page asked for. Gives that page.
+   * Displays the pages around `page`, and gives the page that holds `offset`; without one, the page
+   * that starts where `page` does, for the text to go on from the page before. The pages displayed
+   * are the true ones: if the table has others, because the layout changed without its knowing, it is
+   * corrected.
    */
-  private async displayAround(
-    section: number,
-    page: number,
-    offset?: number,
-    attempts = 3
-  ): Promise<number> {
+  private async displayAround(section: number, page: number, offset?: number): Promise<number> {
+    const wanted = offset ?? this.tableOf(section).starts[page];
+    const isFound = (found: number) =>
+      offset !== undefined || this.tableOf(section).starts[found] === wanted;
+
+    if (!this.unstable.has(section)) {
+      if (await this.displayWindow(section, page, page - PAGES_BEFORE)) {
+        return page;
+      }
+
+      logger.warn(`The pages of section ${section} have moved around page ${page}`);
+      await this.reach(section, wanted);
+      const corrected = this.tableOf(section).pageAt(wanted) ?? 0;
+      if (
+        isFound(corrected) &&
+        (await this.displayWindow(section, corrected, corrected - PAGES_BEFORE))
+      ) {
+        return corrected;
+      }
+      this.unstable.add(section);
+    }
+
+    // The breaks depend on where the window starts: it starts with the page, and what it then shows
+    // is taken for the pages.
+    await this.reach(section, wanted);
+    const table = this.tableOf(section);
+    let first = table.pageAt(wanted) ?? 0;
+    if (!isFound(first)) {
+      first += 1;
+      table.correct(first, [wanted], this.textOf(section));
+    }
+    await this.displayWindow(section, first, first);
+
+    return offset === undefined ? first : (table.pageAt(wanted) ?? first);
+  }
+
+  /**
+   * Displays the pages from `from` to a few after `page`. Says whether they are those of the table,
+   * which otherwise takes them; or, for a trial, nothing changes.
+   */
+  private async displayWindow(section: number, page: number, from: number, isTrial = false) {
+    const { epoch } = this;
     const { display, onDisplay, sections } = this.options;
     const text = this.textOf(section);
     const table = await this.reachPage(section, page);
     const { starts, complete } = table;
-    const wantedOffset = offset ?? starts[page];
 
     // The last page cut is only there to end the one before, unless the section ends with it.
     const wanted = page + PAGES_AFTER;
     const isEnd = complete && wanted + 2 >= starts.length;
     const last = isEnd ? starts.length - 1 : Math.min(wanted, starts.length - 3);
-    let first = Math.max(page - PAGES_BEFORE, 0);
+    let first = Math.max(from, 0);
     // An empty page starts where the next one does: nothing can be cut there.
     while (first > 0 && starts[first] === starts[first + 1]) {
       first -= 1;
     }
 
-    const from = starts[first];
-    const to = isEnd ? text.length : starts[last + 2];
-    const fragment = cutWindow(text, from, to);
+    const start = starts[first];
+    const end = isEnd ? text.length : starts[last + 2];
+    const fragment = cutWindow(text, start, end);
     await loadImages(fragment);
+    this.checkEpoch(epoch);
 
+    const displayedBefore = Array.from(display.childNodes);
     display.id = sections[section].id;
     display.replaceChildren(fragment);
     const copy = new SectionText(display);
-    this.displayed = { section, first, last, from, to, text: copy };
-
-    const found = findPageStarts(display, copy, this.layout.geometry).map((at) => from + at);
+    const found = findPageStarts(display, copy, this.layout.geometry).map((at) => start + at);
     const trusted = isEnd ? found : found.slice(0, last + 2 - first);
-    const expected = starts.slice(first, isEnd ? undefined : last + 2);
+    const isRight = trusted.join() === starts.slice(first, isEnd ? undefined : last + 2).join();
 
-    if (attempts > 1 && trusted.join() !== expected.join()) {
-      logger.warn(`The pages of section ${section} have moved after page ${first}`);
-      table.correct(first, trusted.slice(0, isEnd ? undefined : -1), text);
-      this.displayed = undefined;
-      await this.reach(section, wantedOffset);
-      const corrected = table.pageAt(wantedOffset) ?? 0;
-      return this.displayAround(section, corrected, wantedOffset, attempts - 1);
+    if (!isRight && isTrial) {
+      display.replaceChildren(...displayedBefore);
+      this.scrollToPlace();
+      return false;
     }
 
+    if (!isRight) {
+      // Without the page that is only there to end the one before.
+      const pages = isEnd || trusted.length < 2 ? trusted : trusted.slice(0, -1);
+      table.correct(first, pages, text);
+      if (isEnd) {
+        table.append([], text, true);
+      }
+    }
+
+    this.displayed = {
+      section,
+      first,
+      last: isRight ? last : Math.max(table.starts.length - (table.complete ? 1 : 2), first),
+      from: start,
+      to: end,
+      text: copy
+    };
     onDisplay();
-    return page;
+
+    return isRight;
   }
 
   private scrollToPlace() {
@@ -581,11 +690,12 @@ export class PagedReader implements PageManager, BookmarkManager {
         // The user moved since: it is for the next time.
         if (this.place && this.isNearEdge() && !this.options.isHeld()) {
           const { section, page } = this.place;
-          const shown = await this.displayAround(section, page);
-          if (shown !== page) {
-            await this.showPage(section, shown, false);
-          } else {
+          // The page being read must not change.
+          if (await this.displayWindow(section, page, page - PAGES_BEFORE, true)) {
             this.scrollToPlace();
+          } else {
+            logger.warn(`The pages of section ${section} have moved around page ${page}`);
+            this.unstable.add(section);
           }
         }
       }, true);
@@ -594,7 +704,7 @@ export class PagedReader implements PageManager, BookmarkManager {
 
   private isNearEdge() {
     const { displayed: pages, place } = this;
-    if (!pages || !place) {
+    if (!pages || !place || this.unstable.has(pages.section)) {
       return false;
     }
 

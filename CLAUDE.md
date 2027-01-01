@@ -126,8 +126,16 @@ DOM: the one shown, 2 before and 3 after, cut from the chapter at the start of a
 - **Same breaks as the whole chapter.** What began on an earlier page does not begin again in a
   window (no margin, padding, border or indent), and the last page of a window is never shown: a
   paragraph may be cut on it. `e2e/pages.spec.ts` compares every page with the whole chapter.
-- **The displayed pages win.** `displayAround` compares their breaks with the table and corrects the
-  table, with a warning (`The pages of section N have moved`). In normal use it must never appear.
+- **Styles that look at what comes before** still work: an empty, hidden copy of the previous element
+  stands before the first one of a window (`:first-child`, `+`), and `continued-rules.ts` undoes the
+  book's `::before`, `::first-line` and `::first-letter` on a block that began earlier.
+- **The displayed pages win.** A window's breaks are compared with the table, and the table is
+  corrected, with a warning (`The pages of section N have moved`): in normal use it must never
+  appear. When the breaks depend on where a window starts (`:nth-child` can do that), the section is
+  `unstable`: its windows then start with the page shown, so that the text goes on from the one
+  before. The page being read is never changed by the idle refresh.
+- **A new layout makes what was started for the old one void**: `invalidateLayout` changes the
+  `epoch`, which is checked after every wait.
 - **Pages are measured in the flow of the page**, in a wrapper of no size. In an absolutely positioned
   element, Chromium gives a line with furigana another height.
 - **`ttu-pages`** keeps, for each book, the prepared style sheet and the characters of each section,

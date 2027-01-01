@@ -31,6 +31,7 @@ export default function formatBookDataHtml(
 
       addImageContainerClass(element);
       // combineImagePairs(element);
+      loadImagesAtOnce(element);
       removeSvgDimensions(element);
       addSpoilerTags(element, document, blurMode);
       removeOldBrTagSolution(element);
@@ -91,6 +92,11 @@ function addImageContainerClass(el: HTMLElement) {
         parentEl?.classList.add('ttu-illustration-container');
       }
     });
+}
+
+/** The reader waits for the images to lay a page out: out of sight, a lazy one never loads. */
+function loadImagesAtOnce(el: HTMLElement) {
+  el.querySelectorAll('img[loading]').forEach((image) => image.removeAttribute('loading'));
 }
 
 function removeSvgDimensions(el: HTMLElement) {

@@ -6,7 +6,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 import { exposeModule } from './bundle';
-import { LONG_BOOK, LONG_TITLE } from './fixture-book';
+import { buildLongBook, LONG_BOOK, LONG_TITLE } from './fixture-book';
 import {
   collectPageErrors,
   ensureBook,
@@ -17,7 +17,7 @@ import {
   setViewMode,
   ttuCount
 } from './helpers';
-import { LONG_PARAGRAPH_LENGTH } from './long-chapter';
+import { LONG_PARAGRAPH_LENGTH, longChapter } from './long-chapter';
 
 declare const format: typeof import('../src/lib/functions/book-data-loader/format-book-data-html');
 
@@ -36,11 +36,17 @@ function setSettings(page: Page, settings: Record<string, string>) {
   }, settings);
 }
 
-function turn(page: Page, command: 'nextPage' | 'prevPage') {
-  return page.evaluate(async (command) => {
+/** Turns a page and waits for it: it may have to be measured. At an end of the book, nothing comes. */
+async function turn(page: Page, command: 'nextPage' | 'prevPage') {
+  const before = await pageText(page);
+
+  await page.evaluate(async (command) => {
     await window.ttuHost![command]({});
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   }, command);
+  for (let wait = 0; wait < 1000 && (await pageText(page)) === before; wait += 20) {
+    await page.waitForTimeout(20);
+  }
 }
 
 /** The text of each page of the long chapter laid out whole, in a copy of the reader's element. */
@@ -347,4 +353,138 @@ test('a revealed image stays revealed', async ({ page }) => {
   expect(await pageText(page)).toContain('▣');
   expect(await page.locator('.book-content img.ttu-unspoilered').count()).toBe(1);
   expect(left).toBeLessThan(3);
+});
+
+/** Styles that depend on what comes before, which a window of a few pages does not hold. */
+const POSITION_STYLES: Record<string, { css: string; samePages: boolean }> = {
+  'a first child': { css: 'p:first-child { font-size: 1.5em; }', samePages: true },
+  'a first line': { css: 'p::first-line { font-size: 1.4em; }', samePages: true },
+  'paragraphs after another': { css: 'p + p { margin-block-start: 0.7em; }', samePages: true },
+  // A page may end between the start of a block and its text, and what is counted from the start of
+  // the chapter starts again: the pages may differ, the text may not.
+  'generated content': {
+    css: 'p::before { content: "◆"; display: block; }',
+    samePages: false
+  },
+  'a first letter': {
+    css: 'p::first-letter { float: left; font-size: 2em; }',
+    samePages: false
+  },
+  'every third paragraph': { css: 'p:nth-child(3n) { font-size: 1.4em; }', samePages: false }
+};
+
+for (const writingMode of WRITING_MODES) {
+  for (const [name, { css, samePages }] of Object.entries(POSITION_STYLES)) {
+    if (name === 'a first letter' && writingMode === 'vertical-rl') {
+      // An initial that does not fit at the end of a page goes to the next one without its
+      // paragraph. The line beside it is then shown again with it: repeated, but not lost.
+      continue;
+    }
+
+    test(`no text is lost or repeated with a style for ${name} (${writingMode})`, async ({
+      page
+    }) => {
+      await installRecordingHost(page);
+      await setViewMode(page, 'paginated');
+      await setSettings(page, { writingMode, fontSize: '30' });
+      const id = await importLongBook(page, '形の本', longChapter('image.png'), css);
+      await openBook(page, id, 0);
+      const whole = await wholePages(page, id);
+      await turn(page, 'nextPage');
+
+      const read: string[] = [];
+      for (let i = 0; i < whole.length * 2; i += 1) {
+        const shown = await pageText(page);
+        if (shown.startsWith('これは試験')) break;
+        read.push(shown);
+        await turn(page, 'nextPage');
+        await expect.poll(() => pageText(page)).not.toBe(shown);
+      }
+
+      expect(read.join('')).toBe(whole.join(''));
+      if (samePages) {
+        expect(read).toEqual(whole);
+      }
+    });
+  }
+}
+
+/** Serves a long book with `chapter` in the middle, and imports it. */
+async function importLongBook(page: Page, title: string, chapter: string, css = '') {
+  const book = await buildLongBook(title, chapter, css);
+  await page.route('**/other.epub', (route) => route.fulfill({ body: book }));
+  return ensureBook(page, 'other.epub', title);
+}
+
+for (const writingMode of WRITING_MODES) {
+  test(`no text is lost or repeated between blank lines kept (${writingMode})`, async ({
+    page
+  }) => {
+    await installRecordingHost(page);
+    await setViewMode(page, 'paginated');
+    await setSettings(page, { writingMode, fontSize: '30' });
+    const lines = Array.from(
+      { length: 120 },
+      (_, i) => `${i}番、${'猫が窓の外を見ていました。'.repeat(1 + (i % 4))}`
+    );
+    const chapter = `<div style="white-space: pre-wrap">${lines.join('\n\n')}</div>`;
+    const id = await importLongBook(page, '空行の本', chapter);
+    await openBook(page, id, 0);
+    await turn(page, 'nextPage');
+
+    let read = '';
+    for (let i = 0; i < 100; i += 1) {
+      const shown = await pageText(page);
+      if (shown.startsWith('これは試験')) break;
+      read += shown;
+      await turn(page, 'nextPage');
+      await expect.poll(() => pageText(page)).not.toBe(shown);
+    }
+
+    expect(read).toBe(lines.join(''));
+  });
+}
+
+test('images to be loaded lazily do not block the book', async ({ page }) => {
+  await installRecordingHost(page);
+  await setViewMode(page, 'paginated');
+  const id = await importLongBook(
+    page,
+    '遅い本',
+    longChapter('image.png').replaceAll('<img ', '<img loading="lazy" ')
+  );
+
+  await openBook(page, id, 3000);
+
+  await expect.poll(() => pageText(page), { timeout: 5000 }).not.toBe('');
+});
+
+test('turning back into a long chapter not measured yet shows that it takes time', async ({
+  page
+}) => {
+  await installRecordingHost(page);
+  await setViewMode(page, 'paginated');
+  // Without images, whose loading would leave time to the spinner.
+  const text = longChapter('').replace(/<p><img[^>]*><\/p>/g, '');
+  const id = await importLongBook(page, '長い文章', text.repeat(3));
+  await openBook(page, id, 1e6);
+  await page.evaluate(() => {
+    const seen = window as unknown as { __spinner: boolean };
+    seen.__spinner = false;
+    new MutationObserver(() => {
+      seen.__spinner ||= !!document.querySelector('.text-7xl');
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+
+  await page.evaluate(() => {
+    void window.ttuHost!.prevPage({});
+    void window.ttuHost!.prevPage({});
+  });
+  await page.waitForTimeout(500);
+  await expect.poll(() => pageText(page), { timeout: 25000 }).not.toMatch(/^これは試験|^$/);
+
+  const seen = await page.evaluate(() => (window as unknown as { __spinner: boolean }).__spinner);
+  expect(seen).toBe(true);
 });

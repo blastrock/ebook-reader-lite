@@ -164,27 +164,33 @@ function greyPng(width: number, height: number) {
 }
 
 /**
- * Three chapters: an image alone, `longChapter` with the same image, and ten short paragraphs.
+ * Three chapters: an image alone, `chapter`, by default `longChapter` with the same image, and ten
+ * short paragraphs.
  */
-export async function buildLongBook() {
+export async function buildLongBook(
+  title = LONG_TITLE,
+  chapter = longChapter('image.png'),
+  css = ''
+) {
   configure({ useWebWorkers: false });
 
   const body = (content: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ja"><head><title>章</title></head>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ja"><head><title>章</title><link rel="stylesheet" type="text/css" href="book.css"/></head>
 <body>${content}</body></html>`;
   const chapters = [
     '<p><img src="image.png" alt=""/></p>',
-    longChapter('image.png'),
+    chapter,
     Array.from({ length: 10 }, () => `<p>${FILLER}</p>`).join('')
   ];
   const ids = chapters.map((_, i) => `c${i + 1}`);
   const opf = `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">long</dc:identifier>
-<dc:title>${LONG_TITLE}</dc:title><dc:language>ja</dc:language></metadata>
+<dc:title>${title}</dc:title><dc:language>ja</dc:language></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
 <item id="image" href="image.png" media-type="image/png"/>
+<item id="css" href="book.css" media-type="text/css"/>
 ${ids.map((id) => `<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
 <spine>${ids.map((id) => `<itemref idref="${id}"/>`).join('')}</spine></package>`;
   const nav = NAV.replace(
@@ -197,6 +203,7 @@ ${ids.map((id) => `<item id="${id}" href="${id}.xhtml" media-type="application/x
   await writer.add('META-INF/container.xml', new TextReader(CONTAINER));
   await writer.add('OEBPS/content.opf', new TextReader(opf));
   await writer.add('OEBPS/nav.xhtml', new TextReader(nav));
+  await writer.add('OEBPS/book.css', new TextReader(css));
   await writer.add('OEBPS/image.png', new Uint8ArrayReader(greyPng(300, 400)));
   for (const [i, chapter] of chapters.entries()) {
     await writer.add(`OEBPS/${ids[i]}.xhtml`, new TextReader(body(chapter)));

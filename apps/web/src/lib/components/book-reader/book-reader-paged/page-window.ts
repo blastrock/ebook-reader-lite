@@ -72,6 +72,24 @@ export function cutWindow(text: SectionText, from: number, to: number) {
   return fragment;
 }
 
+/** On a block that began on an earlier page: see `continuedRules`. */
+export const CONTINUED_CLASS = 'ttu-continued';
+
+/**
+ * Puts a copy of the element before `original` before its copy, without content and not displayed:
+ * `:first-child` and `+` then see what they do in the whole section.
+ */
+function standInForPrevious(original: Element, copy: Element) {
+  const previous = original.previousElementSibling;
+
+  if (previous) {
+    const standIn = previous.cloneNode(false) as HTMLElement;
+    standIn.removeAttribute('id');
+    standIn.style?.setProperty('display', 'none', 'important');
+    copy.before(standIn);
+  }
+}
+
 /** What began on an earlier page does not begin again, and no margin is left above a page. */
 function continueBlocks(
   root: Node,
@@ -97,14 +115,20 @@ function continueBlocks(
       return;
     }
 
-    const reset = ancestor.contains(before ?? null)
+    const isContinued = ancestor.contains(before ?? null);
+    const reset = isContinued
       ? ['margin-block-start', 'padding-block-start', 'border-block-start-width', 'text-indent']
       : ['margin-block-start'];
     for (const property of reset) {
       copy.style.setProperty(property, '0', 'important');
     }
+    if (isContinued) {
+      copy.classList.add(CONTINUED_CLASS);
+    }
 
-    copy = copy.firstElementChild;
+    const next: Element | null = copy.firstElementChild;
+    standInForPrevious(ancestor, copy);
+    copy = next;
   }
 }
 

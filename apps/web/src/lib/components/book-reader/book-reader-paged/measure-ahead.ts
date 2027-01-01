@@ -4,6 +4,8 @@
  * All rights reserved.
  */
 
+import { logger } from '$lib/data/logger';
+
 /** How long the reader is left alone before the work starts, in ms. */
 const DELAY = 1000;
 
@@ -69,6 +71,17 @@ export class MeasureAhead {
 
   private async run() {
     this.isRunning = true;
+
+    try {
+      await this.measure();
+    } catch (error: any) {
+      logger.warn(`Cannot measure the pages ahead: ${error.message}`);
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  private async measure() {
     let done = new Set<number>();
     let { section } = this;
 
@@ -90,7 +103,5 @@ export class MeasureAhead {
         done.add(next);
       }
     }
-
-    this.isRunning = false;
   }
 }
