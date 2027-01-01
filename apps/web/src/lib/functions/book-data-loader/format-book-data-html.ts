@@ -16,14 +16,16 @@ import {
   type ReaderImageGalleryPicture
 } from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
 
+/** The sections of the book, as the children of an element. */
 export default function formatBookDataHtml(
   bookData: BooksDbBookData,
-  document: Document,
   isPaginated: boolean,
   blurMode: BlurMode
 ) {
   return getHtmlWithImageSource(bookData, isPaginated).pipe(
     map((elementHtml) => {
+      // Not in the page's document: the images load once they are in it, and only those shown.
+      const document = new DOMParser().parseFromString('', 'text/html');
       const element = document.createElement('div');
       element.innerHTML = elementHtml;
 
@@ -33,7 +35,7 @@ export default function formatBookDataHtml(
       addSpoilerTags(element, document, blurMode);
       removeOldBrTagSolution(element);
 
-      return element.innerHTML;
+      return element;
     })
   );
 }

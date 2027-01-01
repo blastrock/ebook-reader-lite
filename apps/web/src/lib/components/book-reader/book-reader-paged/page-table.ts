@@ -67,6 +67,12 @@ export class PageTable {
     this.isComplete = complete;
   }
 
+  /** Takes `starts` for the pages from `page` on. Those after them are to be measured again. */
+  correct(page: number, starts: number[]) {
+    this.known.splice(page, Infinity, ...starts);
+    this.isComplete = false;
+  }
+
   save(): SavedPageTable {
     return { starts: Uint32Array.from(this.known), complete: this.isComplete };
   }

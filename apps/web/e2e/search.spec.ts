@@ -12,6 +12,7 @@ import {
   ensureFixtureBook,
   installRecordingHost,
   openBook,
+  pageText,
   readBookmark,
   setViewMode,
   tapCharacter,
@@ -79,20 +80,6 @@ function mark(page: Page) {
         );
       })
     };
-  });
-}
-
-/** The text under a point of the page, to tell whether the same page is shown. */
-function screenText(page: Page) {
-  return page.evaluate(() => {
-    const texts: string[] = [];
-    for (let x = 100; x < 800; x += 100) {
-      for (let y = 100; y < 1000; y += 100) {
-        const caret = document.caretRangeFromPoint(x, y);
-        texts.push(`${caret?.startContainer.textContent?.slice(0, 12)}@${caret?.startOffset}`);
-      }
-    }
-    return texts;
   });
 }
 
@@ -228,26 +215,26 @@ for (const viewMode of VIEW_MODES) {
       await openBook(page, id);
       await turnPages(page, 2);
       await page.waitForTimeout(600);
-      const before = await screenText(page);
+      const before = await pageText(page);
 
       const { matches } = await find(page, NAME);
       await showMatch(page, matches[3]);
       await turnPages(page, 1);
       await showMatch(page, matches[1]);
-      expect(await screenText(page)).not.toEqual(before);
+      expect(await pageText(page)).not.toEqual(before);
 
       await endSearch(page);
-      expect(await screenText(page)).toEqual(before);
+      expect(await pageText(page)).toEqual(before);
       expect((await mark(page)).text).toBe('');
     });
 
     test('returns from another page of the same chapter', async ({ page }) => {
       await openBook(page, id);
-      const before = await screenText(page);
+      const before = await pageText(page);
       const { matches } = await find(page, NAME);
       await showMatch(page, matches[0]);
       await endSearch(page);
-      expect(await screenText(page)).toEqual(before);
+      expect(await pageText(page)).toEqual(before);
     });
 
     test('returns to the same text after a resize', async ({ page }) => {
@@ -346,7 +333,7 @@ test.describe('search (chapters laid out one at a time)', () => {
     test(`shows a match ${delay} ms after a turn into another chapter`, async ({ page }) => {
       const id = await ensureFixtureBook(page);
       await openBook(page, id);
-      const before = await screenText(page);
+      const before = await pageText(page);
       const { matches } = await find(page, NAME);
       await showMatch(page, matches[0]);
 
@@ -373,7 +360,7 @@ test.describe('search (chapters laid out one at a time)', () => {
       expect(await mark(page)).toEqual({ text: NAME, onScreen: true });
 
       await endSearch(page);
-      expect(await screenText(page)).toEqual(before);
+      expect(await pageText(page)).toEqual(before);
     });
   }
 
@@ -413,7 +400,7 @@ test.describe('search (horizontal text in two columns)', () => {
 
       // The fourth page, the last of its chapter, has a single column: ttu shifts it.
       for (let turn = 0; turn < 5; turn += 1) {
-        const before = await screenText(page);
+        const before = await pageText(page);
         for (const match of [matches[0], matches[3], matches[1]]) {
           await showMatch(page, match);
           expect(await mark(page)).toEqual({ text: NAME, onScreen: true });
@@ -427,7 +414,7 @@ test.describe('search (horizontal text in two columns)', () => {
         expect((await mark(page)).onScreen, `back, after ${turn} turns`).toBe(true);
 
         await endSearch(page);
-        expect(await screenText(page), `return, after ${turn} turns`).toEqual(before);
+        expect(await pageText(page), `return, after ${turn} turns`).toEqual(before);
         await turnPages(page, 1);
         await page.waitForTimeout(600);
       }

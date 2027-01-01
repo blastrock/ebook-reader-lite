@@ -1,0 +1,527 @@
+/**
+ * @license BSD-3-Clause
+ * Copyright (c) 2026, ッツ Reader Authors
+ * All rights reserved.
+ */
+
+import { Subject } from 'rxjs';
+import { extendTable, PageTable } from '$lib/components/book-reader/book-reader-paged/page-table';
+import {
+  cutWindow,
+  findPageStarts,
+  type PageGeometry
+} from '$lib/components/book-reader/book-reader-paged/page-window';
+import {
+  SectionText,
+  type DomPoint
+} from '$lib/components/book-reader/book-reader-paged/section-text';
+import type { BookmarkManager, PageManager } from '$lib/components/book-reader/types';
+import type { BooksDbBookmarkData } from '$lib/data/database/books-db/versions/books-db';
+import { logger } from '$lib/data/logger';
+
+/** Pages displayed before and after the one shown. */
+const PAGES_BEFORE = 2;
+const PAGES_AFTER = 3;
+
+/** How long a page may take before the spinner replaces the one shown, in ms. */
+const SPINNER_DELAY = 300;
+
+/** A page shown, and the offsets it holds: from `start` to `end`, excluded. */
+export interface PagePlace {
+  section: number;
+  page: number;
+  start: number;
+  end: number;
+  /** Whether the user turned to it, rather than the reader opening or laying the book out again. */
+  isUser: boolean;
+}
+
+/** What is displayed: the pages from `first` to `last` of a section. */
+interface PageWindow {
+  section: number;
+  first: number;
+  last: number;
+  /** The offset it starts at, and the one it ends at, past the last page. */
+  from: number;
+  to: number;
+  text: SectionText;
+}
+
+export interface PagedLayout {
+  geometry: PageGeometry;
+}
+
+export interface PagedReaderOptions {
+  /** The sections of the book, whole. They are never displayed: only copies are. */
+  sections: Element[];
+  /** The element the pages are displayed in. Its parent shows one and hides the others. */
+  display: HTMLElement;
+  /** An element laid out as `display` is, out of sight, to measure pages in. */
+  measure: HTMLElement;
+  layout: PagedLayout;
+  /** Called once the displayed elements are others. */
+  onDisplay: () => void;
+  /** Whether the displayed elements must be kept: the user selected something in them. */
+  isHeld: () => boolean;
+}
+
+/** Waits for the images of `content` to have a size. A broken one has one too. */
+async function loadImages(content: ParentNode) {
+  await Promise.all(
+    Array.from(content.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))
+  );
+}
+
+/**
+ * Shows a book one page at a time, with only a few pages displayed: those around the page shown, cut
+ * from the whole section at page starts. The starts are found piece by piece, from the start of the
+ * section.
+ */
+export class PagedReader implements PageManager, BookmarkManager {
+  /** The page shown, each time it is another one or is laid out again. */
+  readonly place$ = new Subject<PagePlace>();
+
+  /** Whether the page asked for is taking time. */
+  readonly isLoading$ = new Subject<boolean>();
+
+  private readonly options: PagedReaderOptions;
+
+  private layout: PagedLayout;
+
+  private place: PagePlace | undefined;
+
+  /** What a new layout must show: the place opened, or the start of the page turned to. */
+  private anchor = { section: 0, offset: 0 };
+
+  private displayed: PageWindow | undefined;
+
+  private readonly texts = new Map<number, SectionText>();
+
+  private tables = new Map<number, PageTable>();
+
+  /** Bookmark units before each section, and in total. */
+  private readonly counts: number[] = [];
+
+  /** The last move asked for: each starts where the one before ends. */
+  private lastMove: Promise<void> = Promise.resolve();
+
+  private lastMeasure: Promise<unknown> = Promise.resolve();
+
+  private idleRequest: number | undefined;
+
+  private isDestroyed = false;
+
+  constructor(options: PagedReaderOptions) {
+    this.options = options;
+    this.layout = options.layout;
+
+    let total = 0;
+    for (let section = 0; section < options.sections.length; section += 1) {
+      this.counts.push(total);
+      total += this.textOf(section).count;
+    }
+    this.counts.push(total);
+  }
+
+  get sections() {
+    return this.options.sections;
+  }
+
+  /** Bookmark units in the book. */
+  get charCount() {
+    return this.counts[this.sections.length];
+  }
+
+  get currentPlace() {
+    return this.place;
+  }
+
+  /** The whole text of a section. */
+  textOf(section: number) {
+    let text = this.texts.get(section);
+
+    if (!text) {
+      text = new SectionText(this.sections[section]);
+      this.texts.set(section, text);
+    }
+
+    return text;
+  }
+
+  /** Bookmark units before a place. */
+  countAt(section: number, offset: number) {
+    return this.counts[section] + this.textOf(section).countBefore(offset);
+  }
+
+  /** Resolves once every page asked for until now is shown. */
+  ready() {
+    return this.lastMove;
+  }
+
+  /** Shows the page holding `offset`. */
+  open(section: number, offset: number, isUser = false) {
+    return this.move(async () => {
+      await this.reach(section, offset);
+      await this.show(section, offset, isUser);
+      this.anchor = { section, offset };
+    });
+  }
+
+  nextPage() {
+    void this.move(async () => {
+      if (!this.place) {
+        return;
+      }
+
+      const { section, page } = this.place;
+      const table = await this.reachPage(section, page + 1);
+
+      if (page + 1 < table.starts.length) {
+        await this.showPage(section, page + 1, true);
+      } else if (section + 1 < this.sections.length) {
+        await this.reachPage(section + 1, 0);
+        await this.showPage(section + 1, 0, true);
+      }
+    });
+  }
+
+  prevPage() {
+    void this.move(async () => {
+      if (!this.place) {
+        return;
+      }
+
+      const { section, page } = this.place;
+
+      if (page > 0) {
+        await this.showPage(section, page - 1, true);
+      } else if (section > 0) {
+        const table = await this.reachPage(section - 1, Infinity);
+        await this.showPage(section - 1, table.starts.length - 1, true);
+      }
+    });
+  }
+
+  /** Lays the book out anew. The text on screen stays on screen. */
+  setLayout(layout: PagedLayout) {
+    return this.move(async () => {
+      const { section, offset } = this.anchor;
+      this.layout = layout;
+      this.tables = new Map();
+      this.displayed = undefined;
+      await this.reach(section, offset);
+      await this.show(section, offset, false);
+    });
+  }
+
+  destroy() {
+    this.isDestroyed = true;
+    if (this.idleRequest !== undefined) {
+      cancelIdleCallback(this.idleRequest);
+    }
+    this.place$.complete();
+    this.isLoading$.complete();
+  }
+
+  // Places
+
+  /** The place in the whole section a displayed point stands for. */
+  toReference(point: DomPoint) {
+    const offset = this.displayed?.text.offsetOf(point);
+
+    return offset === undefined
+      ? undefined
+      : this.textOf(this.displayed!.section).pointAt(this.displayed!.from + offset);
+  }
+
+  /** The displayed part of ranges, each in a single text node, of the whole sections. */
+  toDisplayed(ranges: Range[]) {
+    const copies: Range[] = [];
+    const pages = this.displayed;
+
+    for (const range of pages ? ranges : []) {
+      const { section, from, to, text } = pages!;
+      const whole = this.textOf(section);
+
+      if (this.sections[section].contains(range.startContainer)) {
+        const start = whole.offsetOf({ node: range.startContainer, offset: range.startOffset });
+        const end = whole.offsetOf({ node: range.endContainer, offset: range.endOffset });
+
+        if (start !== undefined && end !== undefined && start < to && end > from) {
+          const first = text.pointAt(Math.max(start, from) - from);
+          const last = text.pointAt(Math.min(end, to) - from - 1);
+          const copy = document.createRange();
+          copy.setStart(first.node, first.offset);
+          copy.setEnd(last.node, last.offset + 1);
+          copies.push(copy);
+        }
+      }
+    }
+
+    return copies;
+  }
+
+  // Bookmarks
+
+  formatBookmarkData(bookId: number): BooksDbBookmarkData {
+    const exploredCharCount = this.place ? this.countAt(this.place.section, this.place.start) : 0;
+
+    return {
+      dataId: bookId,
+      exploredCharCount,
+      progress: this.charCount ? exploredCharCount / this.charCount : 0,
+      lastBookmarkModified: new Date().getTime()
+    };
+  }
+
+  scrollToBookmark({ exploredCharCount }: BooksDbBookmarkData) {
+    const { section, offset } = this.placeOfCount(exploredCharCount ?? 0);
+
+    void this.open(section, offset);
+  }
+
+  charCountAtRange(range: Range) {
+    const { startContainer, startOffset } = range;
+    const start = startContainer instanceof Text ? 0 : startOffset;
+    const offset = this.displayed?.text.offsetOf({ node: startContainer, offset: start });
+
+    return offset === undefined
+      ? -1
+      : this.countAt(this.displayed!.section, this.displayed!.from + offset);
+  }
+
+  /** The place of the character of index `count` in the book. At 0, the start of the book. */
+  placeOfCount(count: number) {
+    if (count <= 0) {
+      return { section: 0, offset: 0 };
+    }
+
+    const last = this.sections.length - 1;
+    for (let section = 0; section <= last; section += 1) {
+      if (count < this.counts[section + 1]) {
+        return {
+          section,
+          offset: this.textOf(section).offsetOfCount(count - this.counts[section])
+        };
+      }
+    }
+
+    return { section: last, offset: this.textOf(last).length };
+  }
+
+  // Moving
+
+  /** `isQuiet` when the page shown stays the same: there is nothing to wait for. */
+  private move(action: () => Promise<void>, isQuiet = false) {
+    const slow = setTimeout(() => this.isLoading$.next(!isQuiet), this.place ? SPINNER_DELAY : 0);
+    const move = this.lastMove
+      .then(() => (this.isDestroyed ? undefined : action()))
+      .catch((error: any) => {
+        logger.error(`Cannot show the page: ${error.message}`);
+      })
+      .finally(() => {
+        clearTimeout(slow);
+        if (this.lastMove === move) {
+          this.isLoading$.next(false);
+        }
+      });
+    this.lastMove = move;
+
+    return move;
+  }
+
+  private tableOf(section: number) {
+    let table = this.tables.get(section);
+
+    if (!table) {
+      table = new PageTable(this.textOf(section).length);
+      this.tables.set(section, table);
+    }
+
+    return table;
+  }
+
+  /** Measures a section until `isEnough`, or to its end. */
+  private async measureUntil(section: number, isEnough: (table: PageTable) => boolean) {
+    const table = this.tableOf(section);
+
+    while (!table.complete && !isEnough(table) && !this.isDestroyed) {
+      await this.extend(section);
+    }
+
+    return table;
+  }
+
+  /** Measures up to the page holding `offset`, and those displayed after it. */
+  private reach(section: number, offset: number) {
+    return this.measureUntil(section, (table) => {
+      const page = table.pageAt(offset);
+      return page !== undefined && page + PAGES_AFTER + 2 < table.starts.length;
+    });
+  }
+
+  private reachPage(section: number, page: number) {
+    return this.measureUntil(section, (table) => page + PAGES_AFTER + 2 < table.starts.length);
+  }
+
+  /** Measures the next pages of a section. One piece at a time: there is one place to do it. */
+  private extend(section: number) {
+    const { measure, sections } = this.options;
+    const { geometry } = this.layout;
+    const table = this.tableOf(section);
+
+    const extending = this.lastMeasure.then(async () => {
+      if (table.complete || this.isDestroyed) {
+        return;
+      }
+
+      measure.id = sections[section].id;
+      await extendTable(table, this.textOf(section), async (fragment) => {
+        await loadImages(fragment);
+        measure.replaceChildren(fragment);
+        return findPageStarts(measure, new SectionText(measure), geometry);
+      });
+      measure.replaceChildren();
+      measure.removeAttribute('id');
+    });
+    this.lastMeasure = extending.catch(() => undefined);
+
+    return extending;
+  }
+
+  private show(section: number, offset: number, isUser: boolean) {
+    return this.showPage(section, this.tableOf(section).pageAt(offset) ?? 0, isUser, offset);
+  }
+
+  /** Shows a page known, the one of `offset` if given. */
+  private async showPage(section: number, page: number, isUser: boolean, offset?: number) {
+    const pages = this.displayed;
+    let shown = page;
+
+    if (pages?.section !== section || page < pages.first || page > pages.last) {
+      shown = await this.displayAround(section, page, offset);
+    }
+
+    const table = this.tableOf(section);
+    this.place = {
+      section,
+      page: shown,
+      start: table.starts[shown],
+      end: table.endOf(shown),
+      isUser
+    };
+    if (isUser) {
+      this.anchor = { section, offset: this.place.start };
+    }
+    this.scrollToPlace();
+    this.place$.next(this.place);
+    this.prepareNeighbours();
+  }
+
+  /**
+   * Displays the pages around `page`. Their breaks are those of the table, or the table is wrong: the
+   * layout has changed without its knowing. It is then corrected, and the page is the one that holds
+   * `offset`, by default the start of the page asked for. Gives that page.
+   */
+  private async displayAround(
+    section: number,
+    page: number,
+    offset?: number,
+    attempts = 3
+  ): Promise<number> {
+    const { display, onDisplay, sections } = this.options;
+    const text = this.textOf(section);
+    const table = await this.reachPage(section, page);
+    const { starts, complete } = table;
+    const wantedOffset = offset ?? starts[page];
+
+    // The last page cut is only there to end the one before, unless the section ends with it.
+    const wanted = page + PAGES_AFTER;
+    const isEnd = complete && wanted + 2 >= starts.length;
+    const last = isEnd ? starts.length - 1 : Math.min(wanted, starts.length - 3);
+    let first = Math.max(page - PAGES_BEFORE, 0);
+    // An empty page starts where the next one does: nothing can be cut there.
+    while (first > 0 && starts[first] === starts[first + 1]) {
+      first -= 1;
+    }
+
+    const from = starts[first];
+    const to = isEnd ? text.length : starts[last + 2];
+    const fragment = cutWindow(text, from, to);
+    await loadImages(fragment);
+
+    display.id = sections[section].id;
+    display.replaceChildren(fragment);
+    const copy = new SectionText(display);
+    this.displayed = { section, first, last, from, to, text: copy };
+
+    const found = findPageStarts(display, copy, this.layout.geometry).map((at) => from + at);
+    const trusted = isEnd ? found : found.slice(0, last + 2 - first);
+    const expected = starts.slice(first, isEnd ? undefined : last + 2);
+
+    if (attempts > 1 && trusted.join() !== expected.join()) {
+      logger.warn(`The pages of section ${section} have moved after page ${first}`);
+      table.correct(first, trusted.slice(0, isEnd ? undefined : -1));
+      this.displayed = undefined;
+      await this.reach(section, wantedOffset);
+      const corrected = table.pageAt(wantedOffset) ?? 0;
+      return this.displayAround(section, corrected, wantedOffset, attempts - 1);
+    }
+
+    onDisplay();
+    return page;
+  }
+
+  private scrollToPlace() {
+    const { display } = this.options;
+    const { vertical, stride } = this.layout.geometry;
+    const screen = display.parentElement!;
+    const position = (this.place!.page - this.displayed!.first) * stride;
+
+    display.style.removeProperty('transform');
+    screen.scrollTo({ [vertical ? 'top' : 'left']: position, behavior: 'instant' });
+
+    // The last page of horizontal text in columns may have fewer of them: nothing to scroll to.
+    if (!vertical && position - screen.scrollLeft > 1) {
+      screen.scrollTo({ left: 0, behavior: 'instant' });
+      display.style.transform = `translateX(${-position}px)`;
+    }
+  }
+
+  /** Displays other pages around the one shown before the user needs them, when nothing else is on. */
+  private prepareNeighbours() {
+    if (this.idleRequest !== undefined || this.isDestroyed || !this.isNearEdge()) {
+      return;
+    }
+
+    this.idleRequest = requestIdleCallback(() => {
+      this.idleRequest = undefined;
+
+      void this.move(async () => {
+        // The user moved since: it is for the next time.
+        if (this.place && this.isNearEdge() && !this.options.isHeld()) {
+          const { section, page } = this.place;
+          const shown = await this.displayAround(section, page);
+          if (shown !== page) {
+            await this.showPage(section, shown, false);
+          } else {
+            this.scrollToPlace();
+          }
+        }
+      }, true);
+    });
+  }
+
+  private isNearEdge() {
+    const { displayed: pages, place } = this;
+    if (!pages || !place) {
+      return false;
+    }
+
+    const table = this.tableOf(pages.section);
+    const isStart = pages.first === 0;
+    const isEnd = table.complete && pages.last === table.starts.length - 1;
+
+    return (!isStart && place.page - pages.first < 1) || (!isEnd && pages.last - place.page < 1);
+  }
+}

@@ -220,7 +220,6 @@
       return loadBookData(
         rawBookData,
         '.book-content',
-        document,
         $viewMode$ === ViewMode.Paginated,
         $hideSpoilerImageMode$
       );
@@ -685,7 +684,8 @@
 {#if $bookData$ && $rawBookData$}
   <StyleSheetRenderer styleSheet={$bookData$.styleSheet} />
   <BookReader
-    htmlContent={$bookData$.htmlContent}
+    bookId={$rawBookData$.id}
+    content={$bookData$.content}
     width={$containerViewportWidth$ ?? 0}
     height={$containerViewportHeight$ ?? 0}
     {style}

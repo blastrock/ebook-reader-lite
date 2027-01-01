@@ -19,7 +19,8 @@ async function bundleModule(path: string, name: string) {
     build: {
       write: false,
       minify: false,
-      lib: { entry: join(source, 'lib', path), name, formats: ['iife'], fileName: name }
+      lib: { entry: join(source, 'lib', path), name, formats: ['iife'], fileName: name },
+      rollupOptions: { output: { exports: 'named' } }
     }
   })) as Rollup.RollupOutput[];
 

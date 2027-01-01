@@ -73,8 +73,8 @@ export function collectPageErrors(page: Page) {
   return errors;
 }
 
-/** Id of the fixture book, imported through the host commands if missing. */
-export async function ensureFixtureBook(page: Page) {
+/** Id of a book, imported through the host commands if missing. */
+export async function ensureBook(page: Page, file: string, title: string) {
   await page.goto('/host.html');
   await page.waitForFunction(() => !!window.ttuHost?.listBooks);
 
@@ -82,23 +82,28 @@ export async function ensureFixtureBook(page: Page) {
     page.evaluate(async (title) => {
       const books = (await window.ttuHost!.listBooks({})) as { id: number; title: string }[];
       return books.find((book) => book.title === title)?.id;
-    }, FIXTURE_TITLE);
+    }, title);
 
   let id = await findBook();
   if (id === undefined) {
-    await page.evaluate((url) => window.ttuHost!.importBooks({ urls: [url] }), `/${FIXTURE_BOOK}`);
+    await page.evaluate((url) => window.ttuHost!.importBooks({ urls: [url] }), `/${file}`);
     id = await findBook();
   }
 
-  expect(id, 'fixture book imported').toBeDefined();
+  expect(id, `${title} imported`).toBeDefined();
   return id!;
+}
+
+/** Id of the fixture book, imported if missing. */
+export function ensureFixtureBook(page: Page) {
+  return ensureBook(page, FIXTURE_BOOK, FIXTURE_TITLE);
 }
 
 /** Opens the reader on book `id` and waits for its content. */
 export async function openBook(page: Page, id: number, peek?: number) {
   const query = peek === undefined ? `id=${id}` : `id=${id}&peek=${peek}`;
   await page.goto(`/b.html?${query}`);
-  await page.locator('.book-content').waitFor();
+  await page.locator('.book-content').first().waitFor();
   // Let the reader restore its position before anything measures it.
   await page.waitForTimeout(600);
 }
@@ -186,6 +191,44 @@ export async function tapCharacter(page: Page, needle: string, index: number) {
 
   expect(tap.text[tap.offset], `tap hit "${needle[index]}" of "${needle}"`).toBe(needle[index]);
   return tap;
+}
+
+/** The characters on screen, in order, without furigana, each image as ▣. */
+export function pageText(page: Page) {
+  return page.evaluate(() => {
+    const content = document.querySelector('.book-content')!;
+    const screen = content.getBoundingClientRect();
+    const range = document.createRange();
+    const walker = document.createTreeWalker(
+      content,
+      NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT
+    );
+    let text = '';
+
+    const isShown = (rect: DOMRect | undefined) => {
+      const x = rect ? (rect.left + rect.right) / 2 : -1;
+      const y = rect ? (rect.top + rect.bottom) / 2 : -1;
+      return (
+        x > Math.max(screen.left, 0) &&
+        x < Math.min(screen.right, window.innerWidth) &&
+        y > Math.max(screen.top, 0) &&
+        y < Math.min(screen.bottom, window.innerHeight)
+      );
+    };
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node instanceof HTMLImageElement) {
+        text += isShown(node.getBoundingClientRect()) ? '▣' : '';
+      } else if (node instanceof Text && !node.parentElement!.closest('rt, rp, .spoiler-label')) {
+        for (let i = 0; i < node.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          text += node.data[i].trim() && isShown(range.getClientRects()[0]) ? node.data[i] : '';
+        }
+      }
+    }
+    return text;
+  });
 }
 
 export async function turnPages(page: Page, count: number) {

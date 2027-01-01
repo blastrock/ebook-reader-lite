@@ -21,6 +21,7 @@ import {
 import { FuriganaStyle } from '../../data/furigana-style';
 import { nextChapter$ } from '$lib/components/book-reader/book-toc/book-toc';
 import { pulseElement } from '$lib/functions/range-util';
+import { getHostView } from '$lib/host/host-view';
 import { toggleImageGalleryPictureSpoiler$ } from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
 
 export function reactiveElements(
@@ -55,6 +56,21 @@ function anchorTagListener(document: Document) {
   };
 }
 
+/**
+ * Changes a displayed element, and the element of the book it is a copy of, if it is one: it is
+ * displayed again from there.
+ */
+function applyToBook(el: Element, selector: string, change: (el: Element) => void) {
+  const { node } = getHostView()?.toReference({ node: el, offset: 0 }) ?? {};
+  const whole = node instanceof Element ? node : node?.parentElement;
+  const original = whole?.closest(selector);
+
+  change(el);
+  if (original && original !== el) {
+    change(original);
+  }
+}
+
 function rubyTagListener(contentEl: HTMLElement, furiganaStyle: FuriganaStyle) {
   if (furiganaStyle === FuriganaStyle.Hide) {
     return NEVER;
@@ -66,13 +82,13 @@ function rubyTagListener(contentEl: HTMLElement, furiganaStyle: FuriganaStyle) {
     isToggle
       ? fromClickEvent(el).pipe(
           tap(() => {
-            el.classList.toggle('reveal-rt');
+            applyToBook(el, 'ruby', (ruby) => ruby.classList.toggle('reveal-rt'));
           })
         )
       : fromClickEvent(el).pipe(
           take(1),
           tap(() => {
-            el.classList.add('reveal-rt');
+            applyToBook(el, 'ruby', (ruby) => ruby.classList.add('reveal-rt'));
           })
         )
   );
@@ -98,9 +114,10 @@ function spoilerImageListener(document: Document) {
         take(1),
         tap(() => {
           el.removeChild(spoilerLabelEl);
-          el.removeAttribute('data-ttu-spoiler-img');
-
-          imageElement?.classList.add('ttu-unspoilered');
+          applyToBook(el, '[data-ttu-spoiler-img]', (image) => {
+            image.removeAttribute('data-ttu-spoiler-img');
+            image.querySelector('img,image')?.classList.add('ttu-unspoilered');
+          });
 
           toggleImageGalleryPictureSpoiler(imageElement, true);
         })

@@ -6,9 +6,9 @@
 
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildFixtureBook, FIXTURE_BOOK } from './fixture-book';
+import { buildFixtureBook, buildLongBook, FIXTURE_BOOK, LONG_BOOK } from './fixture-book';
 
-/** Writes the fixture book into the served build, so the reader can fetch it. */
+/** Writes the fixture books into the served build, so the reader can fetch them. */
 export default async function globalSetup() {
   const build = join(import.meta.dirname, '..', 'build');
   if (!existsSync(join(build, 'b.html'))) {
@@ -16,4 +16,5 @@ export default async function globalSetup() {
   }
 
   writeFileSync(join(build, FIXTURE_BOOK), await buildFixtureBook());
+  writeFileSync(join(build, LONG_BOOK), await buildLongBook());
 }

@@ -12,6 +12,7 @@
     shareReplay,
     startWith,
     Subject,
+    switchMap,
     tap
   } from 'rxjs';
   import BookReaderContinuous from '$lib/components/book-reader/book-reader-continuous/book-reader-continuous.svelte';
@@ -27,11 +28,14 @@
   import { reactiveElements } from './reactive-elements';
   import type { ReaderColours, ReaderStyle } from './reader-style';
   import type { AutoScroller, BookmarkManager, PageManager } from './types';
-  import BookReaderPaginated from './book-reader-paginated/book-reader-paginated.svelte';
+  import BookReaderPaged from './book-reader-paged/book-reader-paged.svelte';
   import { enableReaderWakeLock$, enableTapEdgeToFlip$ } from '$lib/data/store';
   import { onDestroy } from 'svelte';
 
-  export let htmlContent: string;
+  export let bookId: number;
+
+  /** The sections of the book, as its children. */
+  export let content: HTMLElement;
 
   export let width: number;
 
@@ -138,7 +142,7 @@
         style.hideSpoilerImage,
         navigator.standalone || window.matchMedia('(display-mode: fullscreen)').matches
       );
-      return contentEl$.pipe(mergeMap((contentEl) => reactiveElementsFn(contentEl)));
+      return contentEl$.pipe(switchMap((contentEl) => reactiveElementsFn(contentEl)));
     }),
     reduceToEmptyString()
   );
@@ -228,7 +232,7 @@
 <div bind:this={$containerEl$} class="{pxReader} py-8">
   {#if viewMode === ViewMode.Continuous}
     <BookReaderContinuous
-      {htmlContent}
+      htmlContent={content.innerHTML}
       {style}
       {colours}
       width={$contentViewportWidth$ ?? 0}
@@ -248,13 +252,13 @@
       on:bookmark
     />
   {:else}
-    <BookReaderPaginated
-      {htmlContent}
+    <BookReaderPaged
+      {bookId}
+      {content}
       {style}
       {colours}
       width={$contentViewportWidth$ ?? 0}
       height={$contentViewportHeight$ ?? 0}
-      loadingState={$imageLoadingState$ ?? true}
       {autoBookmark}
       {autoBookmarkTime}
       bind:exploredCharCount

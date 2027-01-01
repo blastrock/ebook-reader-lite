@@ -4,7 +4,9 @@
  * All rights reserved.
  */
 
-import { BlobWriter, configure, TextReader, ZipWriter } from '@zip.js/zip.js';
+import { crc32, deflateSync } from 'node:zlib';
+import { BlobWriter, configure, TextReader, Uint8ArrayReader, ZipWriter } from '@zip.js/zip.js';
+import { longChapter } from './long-chapter';
 
 /** File name of the fixture book, served next to the build. */
 export const FIXTURE_BOOK = 'e2e-fixture.epub';
@@ -127,4 +129,78 @@ export async function buildHtmlz(title: string) {
   const blob = await writer.close();
 
   return Buffer.from(await blob.arrayBuffer());
+}
+
+/** File name of the book with a long chapter, served next to the build. */
+export const LONG_BOOK = 'e2e-long.epub';
+
+export const LONG_TITLE = '長い本';
+
+/** A grey PNG of the given size. */
+function greyPng(width: number, height: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const frame = Buffer.alloc(8);
+    frame.writeUInt32BE(data.length, 0);
+    frame.writeUInt32BE(crc32(body), 4);
+    return Buffer.concat([frame.subarray(0, 4), body, frame.subarray(4)]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  // A filter byte before each row.
+  const rows = Buffer.alloc((width + 1) * height, 0x99);
+  for (let y = 0; y < height; y += 1) {
+    rows[y * (width + 1)] = 0;
+  }
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
+}
+
+/**
+ * Three chapters: an image alone, `longChapter` with the same image, and ten short paragraphs.
+ */
+export async function buildLongBook() {
+  configure({ useWebWorkers: false });
+
+  const body = (content: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ja"><head><title>章</title></head>
+<body>${content}</body></html>`;
+  const chapters = [
+    '<p><img src="image.png" alt=""/></p>',
+    longChapter('image.png'),
+    Array.from({ length: 10 }, () => `<p>${FILLER}</p>`).join('')
+  ];
+  const ids = chapters.map((_, i) => `c${i + 1}`);
+  const opf = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">long</dc:identifier>
+<dc:title>${LONG_TITLE}</dc:title><dc:language>ja</dc:language></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="image" href="image.png" media-type="image/png"/>
+${ids.map((id) => `<item id="${id}" href="${id}.xhtml" media-type="application/xhtml+xml"/>`).join('')}</manifest>
+<spine>${ids.map((id) => `<itemref idref="${id}"/>`).join('')}</spine></package>`;
+  const nav = NAV.replace(
+    /<ol>.*<\/ol>/,
+    `<ol>${ids.map((id) => `<li><a href="${id}.xhtml">${id}</a></li>`).join('')}</ol>`
+  );
+
+  const writer = new ZipWriter(new BlobWriter('application/epub+zip'));
+  await writer.add('mimetype', new TextReader('application/epub+zip'), { level: 0 });
+  await writer.add('META-INF/container.xml', new TextReader(CONTAINER));
+  await writer.add('OEBPS/content.opf', new TextReader(opf));
+  await writer.add('OEBPS/nav.xhtml', new TextReader(nav));
+  await writer.add('OEBPS/image.png', new Uint8ArrayReader(greyPng(300, 400)));
+  for (const [i, chapter] of chapters.entries()) {
+    await writer.add(`OEBPS/${ids[i]}.xhtml`, new TextReader(body(chapter)));
+  }
+
+  return Buffer.from(await (await writer.close()).arrayBuffer());
 }

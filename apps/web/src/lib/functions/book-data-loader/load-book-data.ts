@@ -13,13 +13,12 @@ import { map } from 'rxjs/operators';
 export default function loadBookData(
   bookData: BooksDbBookData,
   parentSelector: string,
-  document: Document,
   isPaginated: boolean,
   blurMode: BlurMode
 ) {
-  return formatBookDataHtml(bookData, document, isPaginated, blurMode).pipe(
-    map((htmlContent) => ({
-      htmlContent,
+  return formatBookDataHtml(bookData, isPaginated, blurMode).pipe(
+    map((content) => ({
+      content,
       styleSheet: formatStyleSheet(bookData, parentSelector)
     }))
   );
