@@ -9,13 +9,24 @@ import type { SavedPageTable } from '$lib/components/book-reader/book-reader-pag
 import type { ReaderStyle } from '$lib/components/book-reader/reader-style';
 import { logger } from '$lib/data/logger';
 
-/** To change whenever pages are cut or measured in another way: the tables of before are ignored. */
+/**
+ * To change whenever pages are cut or measured in another way, or style sheets prepared in another
+ * way: what was kept before is then ignored.
+ */
 export const PAGE_LAYOUT_VERSION = 1;
 
 /** Layouts kept for each book: two font sizes, upright and sideways. */
 const LAYOUTS_PER_BOOK = 4;
 
+/** What is worked out from a book whatever its layout. */
+export interface PreparedBook {
+  styleSheet: string;
+  /** Bookmark units of each section. */
+  counts: number[];
+}
+
 interface PagesDb extends DBSchema {
+  books: { key: number; value: PreparedBook & { version: number; modified: number } };
   tables: { key: [book: number, layout: string, section: number]; value: SavedPageTable };
   layouts: { key: [book: number, layout: string]; value: { usedAt: number } };
 }
@@ -37,6 +48,7 @@ let opening: Promise<IDBPDatabase<PagesDb>> | undefined;
 function open() {
   opening ??= openDB<PagesDb>('ttu-pages', 1, {
     upgrade(db) {
+      db.createObjectStore('books');
       db.createObjectStore('tables');
       db.createObjectStore('layouts');
     }
@@ -61,8 +73,25 @@ function keysOf(...start: [number] | [number, string]) {
   return IDBKeyRange.bound(start, [...start, []]);
 }
 
-/** The page tables already measured. Never rejects. */
+/** What was already worked out from the books. Never rejects. */
 export const pageCache = {
+  /** What was prepared from a book, unless the book was modified since. */
+  loadBook(book: number, modified: number) {
+    return attempt('read what was prepared from a book', async (db) => {
+      const kept = await db.get('books', book);
+
+      return kept?.version === PAGE_LAYOUT_VERSION && kept.modified === modified
+        ? ({ styleSheet: kept.styleSheet, counts: kept.counts } as PreparedBook)
+        : undefined;
+    });
+  },
+
+  async saveBook(book: number, modified: number, prepared: PreparedBook) {
+    await attempt('keep what was prepared from a book', (db) =>
+      db.put('books', { ...prepared, version: PAGE_LAYOUT_VERSION, modified }, book)
+    );
+  },
+
   load(book: number, layout: string, section: number) {
     return attempt('read the pages of a book', async (db) => {
       const table = await db.get('tables', [book, layout, section]);
@@ -104,8 +133,9 @@ export const pageCache = {
 
   async deleteBook(book: number) {
     await attempt('forget the pages of a book', async (db) => {
-      const tx = db.transaction(['tables', 'layouts'], 'readwrite');
+      const tx = db.transaction(['books', 'tables', 'layouts'], 'readwrite');
 
+      await tx.objectStore('books').delete(book);
       await tx.objectStore('tables').delete(keysOf(book));
       await tx.objectStore('layouts').delete(keysOf(book));
       await tx.done;

@@ -37,6 +37,9 @@
   /** The sections of the book, as its children. */
   export let content: HTMLElement;
 
+  /** Bookmark units of each section. */
+  export let counts: number[];
+
   export let width: number;
 
   export let height: number;
@@ -255,6 +258,7 @@
     <BookReaderPaged
       {bookId}
       {content}
+      {counts}
       {style}
       {colours}
       width={$contentViewportWidth$ ?? 0}

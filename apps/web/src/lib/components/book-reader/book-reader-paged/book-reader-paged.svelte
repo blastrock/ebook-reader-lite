@@ -39,6 +39,9 @@
   /** The sections of the book, as its children. */
   export let content: HTMLElement;
 
+  /** Bookmark units of each section. */
+  export let counts: number[];
+
   export let style: ReaderStyle;
 
   export let colours: ReaderColours;
@@ -209,6 +212,7 @@
     reader = new PagedReader({
       bookId,
       sections: Array.from(book.children),
+      counts,
       display,
       measure,
       layout: pageLayout(),

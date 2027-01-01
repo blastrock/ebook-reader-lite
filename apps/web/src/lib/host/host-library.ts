@@ -6,8 +6,6 @@
 
 import { pageCache } from '$lib/components/book-reader/book-reader-paged/page-cache';
 import { database } from '$lib/data/store';
-import readBookTitle from '$lib/functions/file-loaders/read-book-title';
-import { importBooks as importFiles } from '$lib/functions/import-books';
 import { registerHostCommand } from '$lib/host/host-bridge';
 
 function blobToDataUrl(blob: Blob) {
@@ -49,6 +47,11 @@ async function importBooks({ urls }: Record<string, unknown>) {
     throw new Error('importBooks: urls must be an array');
   }
 
+  // Loaded now: they are much of ttu's code, and every opening of a book would wait for them.
+  const [{ default: readBookTitle }, { importBooks: importFiles }] = await Promise.all([
+    import('$lib/functions/file-loaders/read-book-title'),
+    import('$lib/functions/import-books')
+  ]);
   const files = await Promise.all(
     urls.map(async (url: string) => {
       const response = await fetch(url);

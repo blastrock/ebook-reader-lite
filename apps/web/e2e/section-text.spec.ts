@@ -93,3 +93,38 @@ test('a surrogate pair counts for one bookmark unit', async ({ page }) => {
 
   expect(result).toEqual([3, 2, 1, 2]);
 });
+
+test('counts from the places already known, and only from there', async ({ page }) => {
+  const result = await page.evaluate(() => {
+    const section = document.createElement('div');
+    section.innerHTML = Array.from({ length: 50 }, (_, i) => `<p>第${i}段、<b>漢字</b>。</p>`).join(
+      ''
+    );
+    const plain = new sectionText.SectionText(section);
+    const offsets = Array.from({ length: plain.length + 1 }, (_, i) => i);
+    const expected = offsets.map((offset) => plain.countBefore(offset));
+    const known = [0, 100, 200, 300].map((offset) => [offset, expected[offset]] as const);
+    const counts = Array.from({ length: plain.count + 1 }, (_, i) => i);
+
+    const helped = new sectionText.SectionText(section);
+    helped.setKnownCounts(
+      known.map(([offset]) => offset),
+      known.map(([, count]) => count)
+    );
+    // Asked in any order.
+    const shuffled = [...offsets].sort((a, b) => ((a * 7919) % 401) - ((b * 7919) % 401));
+    const found = new Map(shuffled.map((offset) => [offset, helped.countBefore(offset)]));
+
+    // Wrong on purpose: what comes after is counted from it.
+    const trusting = new sectionText.SectionText(section);
+    trusting.setKnownCounts([0, 200], [0, 1000]);
+
+    return {
+      same: offsets.every((offset) => found.get(offset) === expected[offset]),
+      offsets: counts.every((count) => helped.offsetOfCount(count) === plain.offsetOfCount(count)),
+      trusted: trusting.countBefore(210) - 1000 === expected[210] - expected[200]
+    };
+  });
+
+  expect(result).toEqual({ same: true, offsets: true, trusted: true });
+});

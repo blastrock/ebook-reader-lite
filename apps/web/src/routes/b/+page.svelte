@@ -686,6 +686,7 @@
   <BookReader
     bookId={$rawBookData$.id}
     content={$bookData$.content}
+    counts={$bookData$.counts}
     width={$containerViewportWidth$ ?? 0}
     height={$containerViewportHeight$ ?? 0}
     {style}

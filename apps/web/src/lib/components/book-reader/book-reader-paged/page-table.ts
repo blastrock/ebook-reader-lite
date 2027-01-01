@@ -14,6 +14,8 @@ import { PARAGRAPH } from '$lib/host/host-text';
 /** A page table as it is stored. */
 export interface SavedPageTable {
   starts: Uint32Array;
+  /** Bookmark units of the section before each page. */
+  counts: Uint32Array;
   complete: boolean;
 }
 
@@ -30,6 +32,8 @@ const DEFAULT_PAGE = 400;
 export class PageTable {
   private known: number[];
 
+  private knownCounts: number[];
+
   private isComplete: boolean;
 
   constructor(
@@ -37,12 +41,18 @@ export class PageTable {
     readonly length: number,
     saved?: SavedPageTable
   ) {
-    this.known = saved?.starts.length ? Array.from(saved.starts) : [0];
+    this.known = saved ? Array.from(saved.starts) : [0];
+    this.knownCounts = saved ? Array.from(saved.counts) : [0];
     this.isComplete = !!saved?.complete;
   }
 
   get starts(): readonly number[] {
     return this.known;
+  }
+
+  /** Bookmark units of the section before each page. */
+  get counts(): readonly number[] {
+    return this.knownCounts;
   }
 
   /** Whether every page is known. Otherwise the end of the last one is not. */
@@ -62,19 +72,26 @@ export class PageTable {
     return this.known[page + 1] ?? this.length;
   }
 
-  append(starts: number[], complete: boolean) {
+  /** Adds pages, which start at these places of the section. */
+  append(starts: number[], text: SectionText, complete: boolean) {
     this.known.push(...starts);
+    this.knownCounts.push(...starts.map((start) => text.countBefore(start)));
     this.isComplete = complete;
   }
 
   /** Takes `starts` for the pages from `page` on. Those after them are to be measured again. */
-  correct(page: number, starts: number[]) {
-    this.known.splice(page, Infinity, ...starts);
-    this.isComplete = false;
+  correct(page: number, starts: number[], text: SectionText) {
+    this.known.length = page;
+    this.knownCounts.length = page;
+    this.append(starts, text, false);
   }
 
   save(): SavedPageTable {
-    return { starts: Uint32Array.from(this.known), complete: this.isComplete };
+    return {
+      starts: Uint32Array.from(this.known),
+      counts: Uint32Array.from(this.knownCounts),
+      complete: this.isComplete
+    };
   }
 }
 
@@ -110,7 +127,7 @@ export async function extendTable(table: PageTable, text: SectionText, measure: 
     const starts = (await measure(cutWindow(text, from, to))).map((start) => from + start);
 
     if (to >= text.length) {
-      table.append(starts.slice(1), true);
+      table.append(starts.slice(1), text, true);
       return;
     }
 
@@ -119,7 +136,7 @@ export async function extendTable(table: PageTable, text: SectionText, measure: 
     const known = starts.slice(1, paragraphEnd === undefined ? -1 : undefined);
 
     if (known.length && known[known.length - 1] > from) {
-      table.append(known, false);
+      table.append(known, text, false);
       return;
     }
 

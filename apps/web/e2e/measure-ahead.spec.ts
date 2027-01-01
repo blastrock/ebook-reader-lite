@@ -53,6 +53,10 @@ const complete = async (page: Page) =>
 const measured = (page: Page) =>
   page.evaluate(() => performance.getEntriesByName('ttu-measure').length);
 
+/** Times the style sheet and the characters of the book were worked out since the page was loaded. */
+const prepared = (page: Page) =>
+  page.evaluate(() => performance.getEntriesByName('ttu-prepare').length);
+
 let id: number;
 
 async function prepare(page: Page) {
@@ -84,12 +88,14 @@ test('a second opening measures nothing', async ({ page }) => {
   await openMeasured(page);
   const text = await pageText(page);
   expect(await measured(page)).toBeGreaterThan(5);
+  expect(await prepared(page)).toBe(1);
 
   await openBook(page, id, 3000);
   await page.waitForTimeout(1500);
 
   expect(await pageText(page)).toBe(text);
   expect(await measured(page)).toBe(0);
+  expect(await prepared(page)).toBe(0);
 });
 
 test('another font size is measured, and the first one is not again', async ({ page }) => {
@@ -126,8 +132,13 @@ test('a table cut short is continued', async ({ page }) => {
           return;
         }
         if ((cursor.key as [number, string, number])[2] === 1) {
-          const { starts } = cursor.value;
-          cursor.update({ starts: starts.slice(0, starts.length - 12), complete: false });
+          const { starts, counts } = cursor.value;
+          const length = starts.length - 12;
+          cursor.update({
+            starts: starts.slice(0, length),
+            counts: counts.slice(0, length),
+            complete: false
+          });
         }
         cursor.continue();
       };

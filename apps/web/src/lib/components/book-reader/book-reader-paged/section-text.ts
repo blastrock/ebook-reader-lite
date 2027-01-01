@@ -17,30 +17,49 @@ interface Atom {
   node: Node;
   start: number;
   length: number;
+  /** Whether it is hidden from the reader: it then holds no bookmark units. */
+  isHidden: boolean;
 }
-
-const SINGLE = new Set(['IMG', 'SVG', 'BR', 'HR']);
 
 /** Furigana, and the label the reader adds to a blurred image. */
 const SKIPPED = 'rt, rp, .spoiler-label';
+
+/** Characters counted before the count so far is remembered. */
+const COUNT_STEP = 2000;
 
 function isText(node: Node): node is Text {
   return node.nodeType === Node.TEXT_NODE;
 }
 
-function collectAtoms(node: Node, atoms: Atom[], start: number) {
+/** Collects the atoms of `node`, from the offset `start`, and gives the offset they end at. */
+function collectAtoms(node: Node, atoms: Atom[], start: number, isHidden: boolean) {
   let end = start;
 
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (isText(child)) {
-      atoms.push({ node: child, start: end, length: child.length });
+      atoms.push({ node: child, start: end, length: child.length, isHidden });
       end += child.length;
-    } else if (child instanceof Element && !child.matches(SKIPPED)) {
-      if (SINGLE.has(child.nodeName.toUpperCase())) {
-        atoms.push({ node: child, start: end, length: 1 });
-        end += 1;
-      } else {
-        end = collectAtoms(child, atoms, end);
+    } else if (child instanceof Element) {
+      switch (child.localName) {
+        case 'rt':
+        case 'rp':
+          break;
+        case 'img':
+        case 'svg':
+        case 'br':
+        case 'hr':
+          atoms.push({ node: child, start: end, length: 1, isHidden });
+          end += 1;
+          break;
+        default:
+          if (!child.classList.contains('spoiler-label')) {
+            end = collectAtoms(
+              child,
+              atoms,
+              end,
+              isHidden || child.hasAttribute('aria-hidden') || child.hasAttribute('hidden')
+            );
+          }
       }
     }
   }
@@ -74,19 +93,21 @@ export class SectionText {
 
   readonly atoms: readonly Atom[];
 
-  /** Bookmark units before each atom, and in total. */
-  private counts: number[] | undefined;
+  /** Offsets before which the bookmark units are known, in order, and how many there are. */
+  private knownOffsets = [0];
+
+  private knownCounts = [0];
 
   constructor(readonly root: ParentNode & Node) {
     const atoms: Atom[] = [];
 
-    this.length = collectAtoms(root, atoms, 0);
+    this.length = collectAtoms(root, atoms, 0, false);
     this.atoms = atoms;
   }
 
   /** Bookmark units in the section. */
   get count() {
-    return this.countsBefore()[this.atoms.length];
+    return this.countBefore(this.length);
   }
 
   /** The start of the character at `offset`, or the end of the section. */
@@ -140,81 +161,96 @@ export class SectionText {
     return compare(index) === 0 ? atom.start : atom.start + atom.length;
   }
 
+  /** Takes the bookmark units before some offsets as known. The first offset is 0. */
+  setKnownCounts(offsets: Iterable<number>, counts: Iterable<number>) {
+    this.knownOffsets = Array.from(offsets);
+    this.knownCounts = Array.from(counts);
+  }
+
   /** Bookmark units before `offset`. */
   countBefore(offset: number) {
-    const counts = this.countsBefore();
+    const end = Math.min(offset, this.length);
+    const known = lastIndexWhere(this.knownOffsets.length, (i) => this.knownOffsets[i] <= end);
+    const start = this.knownOffsets[known];
+    let count = this.knownCounts[known];
 
-    if (offset >= this.length) {
-      return counts[this.atoms.length];
+    for (
+      let index = Math.max(this.atomIndexAt(start), 0);
+      index < this.atoms.length && this.atoms[index].start < end;
+      index += 1
+    ) {
+      const atom = this.atoms[index];
+      count += countAtom(atom, start - atom.start, end - atom.start);
     }
 
-    const index = this.atomIndexAt(offset);
-    const { node, start } = this.atoms[index];
-
-    if (!isText(node) || offset === start || counts[index + 1] === counts[index]) {
-      return counts[index];
+    if (end - start >= COUNT_STEP) {
+      this.knownOffsets.splice(known + 1, 0, end);
+      this.knownCounts.splice(known + 1, 0, count);
     }
 
-    return (
-      counts[index] + getCharacterCount(document.createTextNode(node.data.slice(0, offset - start)))
-    );
+    return count;
   }
 
   /** The offset of the character of index `count` in bookmark units, or the end of the section. */
   offsetOfCount(count: number) {
-    const counts = this.countsBefore();
-    const index = lastIndexWhere(
-      this.atoms.length,
-      (i) => i === 0 || counts[i] <= Math.max(count, 0)
-    );
+    const target = Math.max(count, 0);
+    const known = lastIndexWhere(this.knownCounts.length, (i) => this.knownCounts[i] <= target);
+    const from = this.knownOffsets[known];
+    let counted = this.knownCounts[known];
 
-    if (index === -1 || count >= this.count) {
-      return this.length;
-    }
+    for (let index = Math.max(this.atomIndexAt(from), 0); index < this.atoms.length; index += 1) {
+      const atom = this.atoms[index];
+      const start = Math.max(from - atom.start, 0);
+      const inAtom = countAtom(atom, start, atom.length);
 
-    // The atoms after it start after the character, and it holds some: it holds this one.
-    const { node, start } = this.atoms[index];
-    if (!isText(node)) {
-      return start;
-    }
-
-    let left = count - counts[index];
-    let at = start;
-
-    for (const character of node.data) {
-      if (getCharacterCount(document.createTextNode(character))) {
-        if (left <= 0) {
-          break;
-        }
-        left -= 1;
+      if (counted + inAtom > target) {
+        return atom.start + start + offsetInAtom(atom, start, target - counted);
       }
-      at += character.length;
+      counted += inAtom;
     }
 
-    return at;
+    return this.length;
   }
 
   /** Index of the atom holding the character at `offset`. */
   atomIndexAt(offset: number) {
     return lastIndexWhere(this.atoms.length, (i) => this.atoms[i].start <= offset);
   }
+}
 
-  private countsBefore() {
-    if (!this.counts) {
-      let total = 0;
-
-      this.counts = this.atoms.map(({ node }) => {
-        const before = total;
-        const isHidden = !!node.parentElement?.closest('[aria-hidden], [hidden]');
-
-        if (!isHidden && (isText(node) || node instanceof HTMLImageElement)) {
-          total += getCharacterCount(node);
-        }
-        return before;
-      });
-      this.counts.push(total);
-    }
-
-    return this.counts;
+/** Bookmark units of an atom between two offsets in it. */
+function countAtom({ node, length, isHidden }: Atom, start: number, end: number) {
+  if (isHidden) {
+    return 0;
   }
+  if (isText(node)) {
+    const isWhole = start <= 0 && end >= length;
+    return getCharacterCount(
+      isWhole ? node : document.createTextNode(node.data.slice(Math.max(start, 0), end))
+    );
+  }
+
+  return node instanceof HTMLImageElement ? getCharacterCount(node) : 0;
+}
+
+/** Where the character of index `count` is, after `start`, in an atom that holds it. */
+function offsetInAtom({ node }: Atom, start: number, count: number) {
+  if (!isText(node)) {
+    return 0;
+  }
+
+  let left = count;
+  let offset = 0;
+
+  for (const character of node.data.slice(start)) {
+    if (getCharacterCount(document.createTextNode(character))) {
+      if (left <= 0) {
+        break;
+      }
+      left -= 1;
+    }
+    offset += character.length;
+  }
+
+  return offset;
 }

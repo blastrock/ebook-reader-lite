@@ -55,7 +55,11 @@ function saveAndLoad(
     async ([saved, asked]) => {
       const { pageCache: cache } = pageCache;
       for (const [i, [book, layout, section]] of saved.entries()) {
-        await cache.save(book, layout, section, { starts: Uint32Array.of(0, i), complete: true });
+        await cache.save(book, layout, section, {
+          starts: Uint32Array.of(0, i),
+          counts: Uint32Array.of(0, i),
+          complete: true
+        });
         // Used at different times.
         await new Promise((resolve) => setTimeout(resolve, 2));
       }
@@ -72,12 +76,16 @@ function saveAndLoad(
 test('gives back a saved table, for its own layout and section only', async ({ page }) => {
   const table = await page.evaluate(async () => {
     const { pageCache: cache } = pageCache;
-    await cache.save(1, 'a', 0, { starts: Uint32Array.of(0, 400, 812), complete: false });
-    const { starts, complete } = (await cache.load(1, 'a', 0))!;
-    return { starts: [...starts], complete };
+    await cache.save(1, 'a', 0, {
+      starts: Uint32Array.of(0, 400, 812),
+      counts: Uint32Array.of(0, 380, 770),
+      complete: false
+    });
+    const { starts, counts, complete } = (await cache.load(1, 'a', 0))!;
+    return { starts: [...starts], counts: [...counts], complete };
   });
 
-  expect(table).toEqual({ starts: [0, 400, 812], complete: false });
+  expect(table).toEqual({ starts: [0, 400, 812], counts: [0, 380, 770], complete: false });
   expect(
     await saveAndLoad(
       page,
@@ -177,4 +185,18 @@ test('the layout depends on the size and on each value of the style', async ({ p
 
   expect(new Set(keys).size).toBe(3 + Object.keys(STYLE).length);
   expect(again).toBe(keys[0]);
+});
+
+test('keeps what was prepared from a book, until the book changes', async ({ page }) => {
+  const found = await page.evaluate(async () => {
+    const { pageCache: cache } = pageCache;
+    await cache.saveBook(1, 1000, { styleSheet: 'p {}', counts: [3, 5] });
+    const same = await cache.loadBook(1, 1000);
+    const changed = await cache.loadBook(1, 2000);
+    const other = await cache.loadBook(2, 1000);
+    await cache.deleteBook(1);
+    return [same, changed, other, await cache.loadBook(1, 1000)];
+  });
+
+  expect(found).toEqual([{ styleSheet: 'p {}', counts: [3, 5] }, undefined, undefined, undefined]);
 });

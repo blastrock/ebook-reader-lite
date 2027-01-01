@@ -62,6 +62,8 @@ export interface PagedReaderOptions {
   bookId: number;
   /** The sections of the book, whole. They are never displayed: only copies are. */
   sections: Element[];
+  /** Bookmark units of each section. */
+  counts: number[];
   /** The element the pages are displayed in. Its parent shows one and hides the others. */
   display: HTMLElement;
   /** An element laid out as `display` is, out of sight, to measure pages in. */
@@ -131,9 +133,9 @@ export class PagedReader implements PageManager, BookmarkManager {
     this.layout = options.layout;
 
     let total = 0;
-    for (let section = 0; section < options.sections.length; section += 1) {
+    for (const count of options.counts) {
       this.counts.push(total);
-      total += this.textOf(section).count;
+      total += count;
     }
     this.counts.push(total);
 
@@ -186,6 +188,18 @@ export class PagedReader implements PageManager, BookmarkManager {
     return this.move(async () => {
       await this.reach(section, offset);
       await this.show(section, offset, isUser);
+      this.anchor = { section, offset };
+    });
+  }
+
+  /** Shows the page holding the character of index `count` in the book. */
+  openCount(count: number) {
+    return this.move(async () => {
+      // With the page table come the counts near the place.
+      await this.loadTable(this.sectionOfCount(count));
+      const { section, offset } = this.placeOfCount(count);
+      await this.reach(section, offset);
+      await this.show(section, offset, false);
       this.anchor = { section, offset };
     });
   }
@@ -301,9 +315,7 @@ export class PagedReader implements PageManager, BookmarkManager {
   }
 
   scrollToBookmark({ exploredCharCount }: BooksDbBookmarkData) {
-    const { section, offset } = this.placeOfCount(exploredCharCount ?? 0);
-
-    void this.open(section, offset);
+    void this.openCount(exploredCharCount ?? 0);
   }
 
   charCountAtRange(range: Range) {
@@ -322,17 +334,17 @@ export class PagedReader implements PageManager, BookmarkManager {
       return { section: 0, offset: 0 };
     }
 
-    const last = this.sections.length - 1;
-    for (let section = 0; section <= last; section += 1) {
-      if (count < this.counts[section + 1]) {
-        return {
-          section,
-          offset: this.textOf(section).offsetOfCount(count - this.counts[section])
-        };
-      }
+    const section = this.sectionOfCount(count);
+    return { section, offset: this.textOf(section).offsetOfCount(count - this.counts[section]) };
+  }
+
+  private sectionOfCount(count: number) {
+    if (count <= 0) {
+      return 0;
     }
 
-    return { section: last, offset: this.textOf(last).length };
+    const section = this.sections.findIndex((_, i) => count < this.counts[i + 1]);
+    return section === -1 ? this.sections.length - 1 : section;
   }
 
   // Moving
@@ -371,11 +383,15 @@ export class PagedReader implements PageManager, BookmarkManager {
 
     if (!loading.has(section)) {
       const load = async () => {
-        const { length } = this.textOf(section);
+        const text = this.textOf(section);
+        const { length } = text;
         const saved =
           key === undefined ? undefined : await pageCache.load(this.options.bookId, key, section);
         const isUsable = saved?.starts[0] === 0 && saved.starts[saved.starts.length - 1] <= length;
 
+        if (isUsable) {
+          text.setKnownCounts(saved.starts, saved.counts);
+        }
         tables.set(section, new PageTable(length, isUsable ? saved : undefined));
       };
       loading.set(section, load());
@@ -525,7 +541,7 @@ export class PagedReader implements PageManager, BookmarkManager {
 
     if (attempts > 1 && trusted.join() !== expected.join()) {
       logger.warn(`The pages of section ${section} have moved after page ${first}`);
-      table.correct(first, trusted.slice(0, isEnd ? undefined : -1));
+      table.correct(first, trusted.slice(0, isEnd ? undefined : -1), text);
       this.displayed = undefined;
       await this.reach(section, wantedOffset);
       const corrected = table.pageAt(wantedOffset) ?? 0;
