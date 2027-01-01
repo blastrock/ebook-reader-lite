@@ -8,7 +8,7 @@ import { browser } from '$app/environment';
 import { logger } from '$lib/data/logger';
 
 /** Bumped whenever an event or command changes shape. Mirrored in the app. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 export type HostCommand = (args: Record<string, unknown>) => unknown;
 

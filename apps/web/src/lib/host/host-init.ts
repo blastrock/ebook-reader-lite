@@ -8,6 +8,7 @@ import { exposeHostCommands, isHost, PROTOCOL_VERSION, sendToHost } from '$lib/h
 import { installDebugHost } from '$lib/host/host-debug';
 import { initHostLibrary } from '$lib/host/host-library';
 import { initHostLookup } from '$lib/host/host-lookup';
+import { initHostOpen } from '$lib/host/host-open';
 import { initHostPage } from '$lib/host/host-page';
 import { initHostSearch } from '$lib/host/host-search';
 import { installHostStyles } from '$lib/host/host-styles';
@@ -35,6 +36,7 @@ export function initHost() {
   initHostSearch();
   initHostTheme();
   initHostLibrary();
+  initHostOpen();
 
   sendToHost('ready', {
     protocolVersion: PROTOCOL_VERSION,

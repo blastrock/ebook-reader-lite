@@ -44,8 +44,22 @@ export interface HostView {
 
 let currentView: HostView | undefined;
 
+let waiting: ((view: HostView) => void)[] = [];
+
 export function setHostView(view: HostView | undefined) {
   currentView = view;
+
+  if (view) {
+    waiting.forEach((resolve) => resolve(view));
+    waiting = [];
+  }
+}
+
+/** Resolves once another book than the one open, if any, is laid out. */
+export function nextHostView() {
+  return new Promise<HostView>((resolve) => {
+    waiting.push(resolve);
+  });
 }
 
 export function getHostView() {

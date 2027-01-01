@@ -63,7 +63,6 @@
     confirmClose$,
     manualBookmark$,
     customThemes$,
-    hideSpoilerImageMode$,
     showCharacterCounter$,
     showPercentage$,
     enableVerticalFontKerning$,
@@ -99,7 +98,11 @@
   import { logger } from '$lib/data/logger';
   import { availableThemes } from '$lib/data/theme-option';
   import { ViewMode } from '$lib/data/view-mode';
-  import loadBookData from '$lib/functions/book-data-loader/load-book-data';
+  import {
+    loadBook,
+    preparedBookData,
+    readBook
+  } from '$lib/functions/book-data-loader/prepared-book';
   import { formatPageTitle } from '$lib/functions/format-page-title';
   import { iffBrowser } from '$lib/functions/rxjs/iff-browser';
   import { readableToObservable } from '$lib/functions/rxjs/readable-to-observable';
@@ -157,7 +160,7 @@
   const rawBookData$ = bookId$.pipe(
     switchMap(async (id): Promise<BooksDbBookData | null | undefined> => {
       try {
-        const bookData = await database.getData(id);
+        const bookData = preparedBookData(id) ?? (await readBook(id));
 
         if (bookData?.language) {
           document.documentElement.lang = bookData.language;
@@ -217,12 +220,7 @@
 
       sectionList$.next(rawBookData.sections || []);
 
-      return loadBookData(
-        rawBookData,
-        '.book-content',
-        $viewMode$ === ViewMode.Paginated,
-        $hideSpoilerImageMode$
-      );
+      return loadBook(rawBookData);
     }),
     shareReplay({ refCount: true, bufferSize: 1 })
   );
