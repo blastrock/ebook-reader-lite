@@ -5,10 +5,6 @@
  */
 
 import { browser } from '$app/environment';
-import {
-  ReaderImageGalleryAvailableKeybind,
-  type ReaderImageGalleryKeybindMap
-} from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
 import { BlurMode } from '$lib/data/blur-mode';
 import type { UserFont } from '$lib/data/fonts';
 import { writableSubject } from '$lib/functions/svelte/store';
@@ -180,23 +176,6 @@ export const bookReaderKeybindMap$ = writableSubject<BookReaderKeybindMap>({
   n: BookReaderAvailableKeybind.PREV_CHAPTER,
   KeyM: BookReaderAvailableKeybind.NEXT_CHAPTER,
   m: BookReaderAvailableKeybind.NEXT_CHAPTER
-});
-
-export const readerImageGalleryKeybindMap$ = writableSubject<ReaderImageGalleryKeybindMap>({
-  PageDown: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  pagedown: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  ArrowDown: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  arrowdown: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  ArrowRight: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  arrowright: ReaderImageGalleryAvailableKeybind.NEXT_IMAGE,
-  ArrowUp: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  arrowup: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  ArrowLeft: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  arrowleft: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  PageUp: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  pageup: ReaderImageGalleryAvailableKeybind.PREVIOUS_IMAGE,
-  Escape: ReaderImageGalleryAvailableKeybind.CLOSE,
-  escape: ReaderImageGalleryAvailableKeybind.CLOSE
 });
 
 const db = browser ? createBooksDb() : import('fake-indexeddb/auto').then(() => createBooksDb());

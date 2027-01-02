@@ -22,7 +22,6 @@ import { FuriganaStyle } from '../../data/furigana-style';
 import { nextChapter$ } from '$lib/components/book-reader/book-toc/book-toc';
 import { pulseElement } from '$lib/functions/range-util';
 import { getHostView } from '$lib/host/host-view';
-import { toggleImageGalleryPictureSpoiler$ } from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
 
 export function reactiveElements(
   document: Document,
@@ -106,10 +105,6 @@ function spoilerImageListener(document: Document) {
       spoilerLabelEl.innerText = 'ネタバレ';
       el.appendChild(spoilerLabelEl);
 
-      const imageElement = el.querySelector('img,image');
-
-      toggleImageGalleryPictureSpoiler(imageElement, false);
-
       return fromClickEvent(el).pipe(
         take(1),
         tap(() => {
@@ -118,8 +113,6 @@ function spoilerImageListener(document: Document) {
             image.removeAttribute('data-ttu-spoiler-img');
             image.querySelector('img,image')?.classList.add('ttu-unspoilered');
           });
-
-          toggleImageGalleryPictureSpoiler(imageElement, true);
         })
       );
     });
@@ -198,17 +191,6 @@ function openImageInNewTab(
       }
     )
   );
-}
-
-function toggleImageGalleryPictureSpoiler(imageElement: Element | null, unspoilered: boolean) {
-  if (imageElement instanceof HTMLImageElement) {
-    toggleImageGalleryPictureSpoiler$.next({ url: imageElement.src, unspoilered });
-  } else if (imageElement && 'href' in imageElement) {
-    toggleImageGalleryPictureSpoiler$.next({
-      url: (imageElement.href as SVGAnimatedString).baseVal,
-      unspoilered
-    });
-  }
 }
 
 function fromClickEvent(el: Element) {

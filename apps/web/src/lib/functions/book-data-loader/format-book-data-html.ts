@@ -11,18 +11,10 @@ import buildDummyBookImage from '$lib/functions/file-loaders/utils/build-dummy-b
 import { imageMimeType } from '$lib/functions/file-loaders/utils/image-mime-type';
 import { isElementGaiji } from '$lib/functions/is-element-gaiji';
 import { map } from 'rxjs/operators';
-import {
-  readerImageGalleryPictures$,
-  type ReaderImageGalleryPicture
-} from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
 
 /** The sections of the book, as the children of an element. */
-export default function formatBookDataHtml(
-  bookData: BooksDbBookData,
-  isPaginated: boolean,
-  blurMode: BlurMode
-) {
-  return getHtmlWithImageSource(bookData, isPaginated).pipe(
+export default function formatBookDataHtml(bookData: BooksDbBookData, blurMode: BlurMode) {
+  return getHtmlWithImageSource(bookData).pipe(
     map((elementHtml) => {
       // Not in the page's document: the images load once they are in it, and only those shown.
       const document = new DOMParser().parseFromString('', 'text/html');
@@ -41,11 +33,10 @@ export default function formatBookDataHtml(
   );
 }
 
-function getHtmlWithImageSource(bookData: BooksDbBookData, isPaginated: boolean) {
+function getHtmlWithImageSource(bookData: BooksDbBookData) {
   return new Observable<string>((subscriber) => {
     const { blobs } = bookData;
     const objectUrls: string[] = [];
-    const urlIndexes = new Map<string, number>();
 
     let { elementHtml } = bookData;
 
@@ -56,25 +47,10 @@ function getHtmlWithImageSource(bookData: BooksDbBookData, isPaginated: boolean)
       const dummyUrl = buildDummyBookImage(key);
 
       objectUrls.push(url);
-      urlIndexes.set(url, elementHtml.indexOf(dummyUrl));
 
       elementHtml = elementHtml.replaceAll(dummyUrl, url).replaceAll(`ttu:${key}`, url);
     });
     subscriber.next(elementHtml);
-
-    const readerImageGalleryPictures: ReaderImageGalleryPicture[] = objectUrls.map((url) => ({
-      url,
-      unspoilered: !isPaginated
-    }));
-
-    readerImageGalleryPictures.sort((picture1, picture2) => {
-      const index1 = urlIndexes.get(picture1.url) || 0;
-      const index2 = urlIndexes.get(picture2.url) || 0;
-
-      return index1 - index2;
-    });
-
-    readerImageGalleryPictures$.next(readerImageGalleryPictures);
 
     return () => {
       objectUrls.forEach((url) => URL.revokeObjectURL(url));

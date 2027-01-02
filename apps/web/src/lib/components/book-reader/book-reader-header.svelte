@@ -3,12 +3,10 @@
   import { faBookmark as farBookmark } from '@fortawesome/free-regular-svg-icons';
   import {
     faBookmark as fasBookmark,
-    faExpand,
     faList,
     faRotateLeft,
     type IconDefinition
   } from '@fortawesome/free-solid-svg-icons';
-  import { readerImageGalleryPictures$ } from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
   import { mergeEntries } from '$lib/components/merged-header-icon/merged-entries';
   import MergedHeaderIcon from '$lib/components/merged-header-icon/merged-header-icon.svelte';
   import {
@@ -27,7 +25,6 @@
   export let hasChapterData: boolean;
   export let hasText: boolean;
   export let autoScrollMultiplier: number;
-  export let showFullscreenButton: boolean;
   export let isBookmarkScreen: boolean;
   export let hasBookmarkData: boolean;
 
@@ -36,8 +33,6 @@
     bookmarkClick: void;
     scrollToBookmarkClick: void;
     jumpClick: void;
-    fullscreenClick: void;
-    readerImageGalleryClick: void;
     settingsClick: void;
     domainHintClick: void;
   }>();
@@ -60,10 +55,6 @@
 
     if (hasText) {
       items.push(mergeEntries.JUMP_TO_POSITION);
-    }
-
-    if ($readerImageGalleryPictures$.length) {
-      items.push(mergeEntries.READER_IMAGE_GALLERY);
     }
 
     items.push(mergeEntries.SETTINGS);
@@ -123,26 +114,12 @@
   </div>
 
   <div class="flex transform-gpu {translateXHeaderFa}">
-    {#if showFullscreenButton}
-      <div
-        tabindex="0"
-        role="button"
-        title="Toggle Fullscreen"
-        class={baseIconClasses}
-        on:click={() => dispatch('fullscreenClick')}
-        on:keyup={dummyFn}
-      >
-        <Fa icon={faExpand} />
-      </div>
-    {/if}
     <MergedHeaderIcon
       disableRouteNavigation
       items={menuItems}
       on:action={({ detail }) => {
         if (detail === mergeEntries.JUMP_TO_POSITION.label) {
           dispatch('jumpClick');
-        } else if (detail === mergeEntries.READER_IMAGE_GALLERY.label) {
-          dispatch('readerImageGalleryClick');
         } else if (detail === mergeEntries.SETTINGS.label) {
           dispatch('settingsClick');
         } else if (detail === mergeEntries.DOMAIN_HINT.label) {

@@ -8,7 +8,6 @@ import {
   faCog,
   faDoorOpen,
   faHashtag,
-  faImages,
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -25,12 +24,6 @@ export const mergeEntries = {
     label: 'Jump',
     icon: faHashtag,
     title: 'Jump to Position'
-  },
-  READER_IMAGE_GALLERY: {
-    routeId: '',
-    label: 'Images',
-    icon: faImages,
-    title: 'Open Image Gallery'
   },
   DOMAIN_HINT: {
     routeId: '',

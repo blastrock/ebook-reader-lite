@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    debounceTime,
     EMPTY,
     filter,
     fromEvent,
@@ -72,12 +71,6 @@
   } from '$lib/data/store';
   import BookReaderHeader from '$lib/components/book-reader/book-reader-header.svelte';
   import {
-    readerImageGalleryPictures$,
-    toggleImageGalleryPictureSpoiler$,
-    updateImageGalleryPictureSpoilers$
-  } from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery';
-  import BookReaderImageGallery from '$lib/components/book-reader/book-reader-image-gallery/book-reader-image-gallery.svelte';
-  import {
     getChapterData,
     nextChapter$,
     sectionList$,
@@ -95,7 +88,6 @@
   } from '$lib/data/database/books-db/versions/books-db';
   import { dialogManager } from '$lib/data/dialog-manager';
   import { pagePath } from '$lib/data/env';
-  import { fullscreenManager } from '$lib/data/fullscreen-manager';
   import { logger } from '$lib/data/logger';
   import { availableThemes } from '$lib/data/theme-option';
   import { ViewMode } from '$lib/data/view-mode';
@@ -138,9 +130,7 @@
   let bookmarkData: Promise<BooksDbBookmarkData | undefined> = Promise.resolve(undefined);
   let storedExploredCharacter = 0;
   let hasBookmarkData = false;
-  let showReaderImageGallery = false;
   let dismissDialogs = true;
-  const queuedReaderImageGalleryPictures = new Map<string, boolean>();
   const fontFeatureSettings = [
     $enableVerticalFontKerning$ && '"vkrn"',
     $enableFontVPAL$ && '"vpal"'
@@ -221,12 +211,7 @@
 
       sectionList$.next(rawBookData.sections || []);
 
-      return loadBookData(
-        rawBookData,
-        '.book-content',
-        $viewMode$ === ViewMode.Paginated,
-        $hideSpoilerImageMode$
-      );
+      return loadBookData(rawBookData, '.book-content', $hideSpoilerImageMode$);
     }),
     shareReplay({ refCount: true, bufferSize: 1 })
   );
@@ -259,36 +244,6 @@
   );
 
   const backgroundColor$ = themeOption$.pipe(map((o) => o.backgroundColor));
-
-  const collectReaderImageGallerySpoilerToggles$ = toggleImageGalleryPictureSpoiler$.pipe(
-    tap((readerImageGalleryPicture) => {
-      queuedReaderImageGalleryPictures.set(
-        readerImageGalleryPicture.url,
-        readerImageGalleryPicture.unspoilered
-      );
-
-      updateImageGalleryPictureSpoilers$.next();
-    }),
-    reduceToEmptyString()
-  );
-
-  const handleUpdateImageGalleryPictureSpoilers$ = updateImageGalleryPictureSpoilers$.pipe(
-    debounceTime(250),
-    tap(() => {
-      $readerImageGalleryPictures$ = $readerImageGalleryPictures$.map((galleryPicture) => {
-        const picture = galleryPicture;
-
-        if (queuedReaderImageGalleryPictures.has(picture.url)) {
-          picture.unspoilered = queuedReaderImageGalleryPictures.get(picture.url)!;
-        }
-
-        return picture;
-      });
-
-      queuedReaderImageGalleryPictures.clear();
-    }),
-    reduceToEmptyString()
-  );
 
   const backgroundStyleName = 'background-color';
   const setBackgroundColor$ = backgroundColor$.pipe(
@@ -386,8 +341,6 @@
     if (browser) {
       document.documentElement.lang = 'ja';
     }
-
-    readerImageGalleryPictures$.next([]);
 
     if (dismissDialogs) {
       dialogManager.dialogs$.next([]);
@@ -555,16 +508,6 @@
     bookmarkManager.scrollToBookmark(data);
   }
 
-  function onFullscreenClick() {
-    showHeader = false;
-
-    if (!fullscreenManager.fullscreenElement) {
-      fullscreenManager.requestFullscreen(document.documentElement);
-      return;
-    }
-    fullscreenManager.exitFullscreen();
-  }
-
   function onDomainHintClick() {
     dialogManager.dialogs$.next([
       {
@@ -655,8 +598,6 @@
   <title>{formatPageTitle($rawBookData$?.title ?? '')}</title>
 </svelte:head>
 
-{$collectReaderImageGallerySpoilerToggles$ ?? ''}
-{$handleUpdateImageGalleryPictureSpoilers$ ?? ''}
 <button class="fixed inset-x-0 top-0 z-10 h-4 w-full" on:click={() => (showHeader = true)} />
 {#if showHeader}
   <div
@@ -667,7 +608,6 @@
     <BookReaderHeader
       hasChapterData={!!$sectionData$?.length}
       hasText={!!bookCharCount}
-      showFullscreenButton={fullscreenManager.fullscreenEnabled}
       autoScrollMultiplier={$multiplier$}
       {hasBookmarkData}
       bind:isBookmarkScreen
@@ -676,15 +616,10 @@
         tocIsOpen$.next(true);
       }}
       on:jumpClick={handleJump}
-      on:fullscreenClick={onFullscreenClick}
       on:bookmarkClick={bookmarkPage}
       on:scrollToBookmarkClick={() => {
         showHeader = false;
         scrollToBookmark();
-      }}
-      on:readerImageGalleryClick={() => {
-        showHeader = false;
-        showReaderImageGallery = true;
       }}
       on:settingsClick={openSettings}
       on:domainHintClick={onDomainHintClick}
@@ -736,14 +671,6 @@
   >
     <BookToc sectionData={$sectionData$} verticalMode={$verticalMode$} {exploredCharCount} />
   </div>
-{/if}
-
-{#if showReaderImageGallery}
-  <BookReaderImageGallery
-    fontColor={$themeOption$.fontColor}
-    backgroundColor={$backgroundColor$}
-    on:close={() => (showReaderImageGallery = false)}
-  />
 {/if}
 
 {#if $enableTapEdgeToFlip$ && isPaginated && !$skipKeyDownListener$}

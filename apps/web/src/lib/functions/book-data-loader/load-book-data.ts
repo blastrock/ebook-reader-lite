@@ -20,13 +20,12 @@ import formatStyleSheet from './format-style-sheet';
 export default function loadBookData(
   bookData: BooksDbBookData,
   parentSelector: string,
-  isPaginated: boolean,
   blurMode: BlurMode
 ) {
   const { id, lastBookModified } = bookData;
 
   return combineLatest([
-    formatBookDataHtml(bookData, isPaginated, blurMode),
+    formatBookDataHtml(bookData, blurMode),
     from(pageCache.loadBook(id, lastBookModified))
   ]).pipe(
     map(([content, kept]) => {
