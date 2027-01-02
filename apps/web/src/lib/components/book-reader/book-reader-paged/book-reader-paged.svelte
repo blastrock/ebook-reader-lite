@@ -422,6 +422,9 @@
 
   .book-content {
     overflow: hidden;
+    // Here too: `pageStyle` replaces the style attribute, where the swipe action sets it. Without it,
+    // the browser takes the swipes for itself.
+    touch-action: pan-y;
     width: var(--book-content-child-width, 95vh);
   }
 
